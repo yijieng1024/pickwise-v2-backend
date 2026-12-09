@@ -86,7 +86,7 @@ def test_placeholder_has_no_candidates():
 
 
 def test_gpu_with_no_model_number_names_the_missing_map_entry():
-    d = gpu_diagnosis("Intel Graphics", "Intel Core i3-N305", GPUS)
+    d = gpu_diagnosis("Intel Graphics", "Intel Core i3-N999", GPUS)
     assert d["kind"] == "no_igpu_entry" and d["candidates"] == []
-    assert d["message"] == "No integrated-GPU entry for CPU Intel Core i3-N305"
+    assert d["message"] == "No integrated-GPU entry for CPU Intel Core i3-N999"
     assert d["threshold"] == GPU_CONFIDENCE_THRESHOLD
