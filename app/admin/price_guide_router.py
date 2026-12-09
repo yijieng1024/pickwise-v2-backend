@@ -21,7 +21,7 @@ from app.config import settings
 from app.database import get_session
 from app.laptops.price_guide_model import PriceGuide, PriceGuideKind
 from app.laptops.price_guide_service import (
-    GuideInUse, NotSelectable, apply_guide, delete_guide, mark_reviewed, preview, undo_reviewed, use_guide_price,
+    GuideInUse, GuideSuperseded, NotSelectable, check_latest, apply_guide, delete_guide, mark_reviewed, preview, undo_reviewed, use_guide_price,
 )
 from app.logger import get_logger
 from app.users.auth import get_current_admin
@@ -195,9 +195,13 @@ def apply_price_guide(
     """
     Write the guide's `matched` prices. **Returns 202 with a job.** One transaction,
     so a failed apply writes nothing. Applying a guide twice changes nothing. 409
-    while an apply is running.
+    while an apply is running, or for a guide with a newer one of its kind.
     """
     guide = _guide_or_404(session, guide_id)
+    try:
+        check_latest(session, guide)
+    except GuideSuperseded as error:
+        raise HTTPException(status_code=409, detail=str(error))
     refuse_if_running(session, (JobType.PRICE_GUIDE_APPLY,), "A price guide apply is already running.")
     job = create_job(
         session,

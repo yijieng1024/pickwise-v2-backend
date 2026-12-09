@@ -46,6 +46,13 @@ class NotSelectable(Exception):
         self.laptop_ids = laptop_ids
 
 
+class GuideSuperseded(Exception):
+    """A newer guide of the same kind is stored, so applying this one could write an old price."""
+
+    def __init__(self, newer: PriceGuide):
+        super().__init__(f"{newer.filename} is the newer {newer.kind} guide; only the latest guide of a kind is applied.")
+
+
 class GuideInUse(Exception):
     """A price history row names this guide, so it is the record of where that price came from."""
 
@@ -77,6 +84,21 @@ def decide(stored_price: Optional[float], latest_source: Optional[str], guide_pr
 def _action(laptop, sources: dict, guide_price: float) -> Action:
     return decide(laptop.price_rm, sources.get(laptop.id), guide_price,
                   replace_null=replace_null_source_enabled() and not is_rog_page(laptop))
+
+
+def latest_guide(session: Session, kind: str) -> Optional[PriceGuide]:
+    """The one guide of *kind* an apply may use. ponytail: newest upload, since edition
+    text is free text; an old PDF deleted and extracted again would count as newest."""
+    return session.exec(
+        select(PriceGuide).where(PriceGuide.kind == kind)
+        .order_by(PriceGuide.uploaded_at.desc(), PriceGuide.id)  # type: ignore[attr-defined]
+    ).first()
+
+
+def check_latest(session: Session, guide: PriceGuide) -> None:
+    newest = latest_guide(session, guide.kind)
+    if newest is not None and newest.id != guide.id:
+        raise GuideSuperseded(newest)
 
 
 def _catalog(session: Session) -> list[Laptop]:
@@ -232,8 +254,12 @@ def preview(session: Session, guide: PriceGuide) -> dict:
         }] if keep(e, rows, "matched_by_base_code")
     ]
 
+    newest = latest_guide(session, guide.kind)
     return {
         "guide_id": str(guide.id),
+        # Set on an older guide, whose apply is refused: its "fill" rows are never written.
+        "superseded_by": None if newest is None or newest.id == guide.id
+        else {"id": str(newest.id), "filename": newest.filename},
         "counts": {
             "matched": len(matched),
             "differs_from_guide": len(differs),
@@ -410,6 +436,7 @@ def apply_guide(session: Session, guide_id: uuid.UUID, progress=None) -> dict:
     guide = session.get(PriceGuide, guide_id)
     if guide is None:
         raise ValueError(f"price guide {guide_id} not found")
+    check_latest(session, guide)
 
     laptops = _catalog(session)
     by_id = {l.id: l for l in laptops}

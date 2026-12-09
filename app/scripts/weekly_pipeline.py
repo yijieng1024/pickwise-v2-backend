@@ -155,14 +155,11 @@ def step_process(run: Run) -> dict:
 
 
 def step_guides(run: Run) -> dict:
-    from app.laptops.price_guide_model import PriceGuide, PriceGuideKind
-    from app.laptops.price_guide_service import apply_guide
+    from app.laptops.price_guide_model import PriceGuideKind
+    from app.laptops.price_guide_service import apply_guide, latest_guide
     latest = []
     for kind in PriceGuideKind:
-        guide = run.session.exec(
-            select(PriceGuide).where(PriceGuide.kind == kind.value)
-            .order_by(PriceGuide.uploaded_at.desc(), PriceGuide.id)  # type: ignore[attr-defined]
-        ).first()
+        guide = latest_guide(run.session, kind.value)
         if guide is not None:
             latest.append((kind.value, guide.id))
     run.session.commit()
@@ -621,8 +618,8 @@ def dry_run(session: Session, settings: PipelineSettings, limit: Optional[int]) 
     from app.benchmark.model import CPUBenchmark, GPUBenchmark
     from app.laptops.go_live import failed_conditions
     from app.laptops.laptop_models import Laptop, LaptopStatus
-    from app.laptops.price_guide_model import PriceGuide, PriceGuideKind
-    from app.laptops.price_guide_service import preview
+    from app.laptops.price_guide_model import PriceGuideKind
+    from app.laptops.price_guide_service import latest_guide, preview
     from app.scraper.bulk_scraper import bulk_targets
     from app.scraper.models import RawScrapLaptop
     from app.scripts import rescrape_dry_run as rescrape
@@ -688,8 +685,7 @@ def dry_run(session: Session, settings: PipelineSettings, limit: Optional[int]) 
     fills: list[dict] = []
     guides = {}
     for kind in PriceGuideKind:
-        guide = session.exec(select(PriceGuide).where(PriceGuide.kind == kind.value)
-                             .order_by(PriceGuide.uploaded_at.desc(), PriceGuide.id)).first()  # type: ignore[attr-defined]
+        guide = latest_guide(session, kind.value)
         if guide is None:
             continue
         p = preview(session, guide)
