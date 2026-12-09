@@ -185,9 +185,9 @@ def test_apple_map_targets_are_names_not_numbers():
 
 def test_integrated_map_size():
     """59 entries (9 HP CPUs added 2026-10-25, the Ryzen 5 7535U 2026-11-10, the Core Ultra 7
-    155H and Core 5 320 2026-11-15, the Core 7 350, Core i3-N305 and Ryzen 5 3501U 2026-12-09), zero unmapped
+    155H and Core 5 320 2026-11-15, the Core 7 350, Core i3-N305 and Ryzen 5 3501U 2026-12-09, the Snapdragon X1-26-101 2026-12-10), zero unmapped
     across the active catalog."""
-    assert len(integrated_gpu_map()) == 62
+    assert len(integrated_gpu_map()) == 63
 
 
 @pytest.mark.parametrize(

@@ -76,6 +76,13 @@ _CORE_COUNT = re.compile(r"\(?(\d+)(?:\s*[-\u2011\u2013]\s*|\s+)core\)?")
 _QUALCOMM_PART = re.compile(r"\b(x[12][ep]?)[ \-\u2011\u2013]*(\d{2})[ \-\u2011\u2013]*(\d{3})\b")
 
 
+# A Qualcomm part PassMark has no row for, read as the near variant it has. DERIVED, not
+# measured: X1-26-101 (Vivobook S14 S5408, S16 S5608) is 8 cores up to 2.97 GHz on ASUS's
+# tech spec page, against 3.0 GHz for X1-26-100 (a 1% lower boost clock). Keys and values
+# are in _normalize's joined form. Replace the entry once PassMark lists X126101.
+_CPU_PART_STAND_IN: dict[str, str] = {"x126101": "x126100"}
+
+
 _ARM_APPLE = re.compile(r"^arm (apple .*?)(?: 0 mhz)?$")
 
 
@@ -238,6 +245,10 @@ _INTEGRATED_GPU_BY_CPU: dict[str, str] = {
 
     # --- Qualcomm Snapdragon X / X2 --------------------------------------
     "snapdragon x x1 26 100": "Qualcomm Adreno X1-45 GPU",
+    # DERIVED: ASUS's tech spec page says only "Qualcomm Adreno" for the S5408/S5608 and
+    # Qualcomm publishes no X1-26-101 sheet, so it takes the -100's GPU (same 8-core
+    # part, 1% lower boost clock). Two news sites call it an X1-85; neither cites a source.
+    "snapdragon x x1 26 101": "Qualcomm Adreno X1-45 GPU",
     "snapdragon x plus x1p 42 100": "Qualcomm Adreno X1-45 GPU",
     "snapdragon x elite x1e 78 100": "Qualcomm Adreno X1-85 GPU",
     "snapdragon x2 elite": "Qualcomm Adreno X2-90 GPU",
@@ -383,7 +394,7 @@ def resolve_benchmark(
     # truncated name string (id 7089, "... - Qualcomm Or"); 6095 wins.
     part = _QUALCOMM_PART.search(key)
     if part:
-        token = re.compile(rf"\b{part.group(0)}\b")
+        token = re.compile(rf"\b{_CPU_PART_STAND_IN.get(part.group(0), part.group(0))}\b")
         same = sorted(n for n in by_norm if token.search(n))
         if same:
             matched_name = by_norm[process.extractOne(key, same, scorer=fuzz.WRatio)[0]]

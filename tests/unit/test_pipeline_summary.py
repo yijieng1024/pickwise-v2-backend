@@ -105,6 +105,16 @@ def test_the_guide_section_shows_what_needs_a_person():
     assert '<a href="https://pw.test/admin/price-guides"' in html
 
 
+def test_new_laptops_with_no_family_are_a_count_in_needs_you():
+    # L2 was inserted this run and has no family; L7 has none either but is not new.
+    _, text, html = summary.build_summary(_completed(), 30)
+    assert "- New laptops with no family: 1" in _sections(text)["Needs you"]
+    assert "New laptops with no family" in html and "FX608JM" not in html.split("Needs you")[1].split("Held back")[0]
+    r = _completed()
+    r["steps"]["go_live"]["no_family"] = []
+    assert "no family" not in summary.build_summary(r, 30)[1]
+
+
 def test_links_default_to_production_and_never_localhost(monkeypatch):
     monkeypatch.delenv("PICKWISE_SITE_URL", raising=False)
     _, text, html = summary.build_summary(_completed(), 30)

@@ -147,6 +147,8 @@ def build_report(result: dict, threshold_percent: int, base_url: str = "") -> di
     several = [{"count": len(p.get("laptops") or []), "name": p.get("page_name") or p.get("sku") or p["url"]}
                for p in (steps.get("process") or {}).get("pages_matching_several") or []]
     to_confirm = sum(g["confirm"] for g in guides)
+    inserted = {w["laptop_id"] for w in (steps.get("process") or {}).get("writes") or [] if w.get("action") == "inserted"}
+    no_family = sum(1 for l in go_live.get("no_family") or [] if l["laptop_id"] in inserted)
     spec_text = len((steps.get("process") or {}).get("spec_text_to_check") or [])
 
     hp = steps.get("hp_status") or {}
@@ -174,7 +176,7 @@ def build_report(result: dict, threshold_percent: int, base_url: str = "") -> di
         "jumps": sum(1 for c in changes if (jump_percent(c) or 0) >= threshold_percent),
         "kpis": [("Went live", len(result.get("went_live") or [])), ("Held back", len(held)),
                  ("Price changes", len(changes)), ("Prices to confirm", to_confirm)],
-        "guides": guides, "several": several, "spec_text": spec_text, "guides_url": f"{site_url(base_url)}/admin/price-guides",
+        "guides": guides, "several": several, "spec_text": spec_text, "no_family": no_family, "guides_url": f"{site_url(base_url)}/admin/price-guides",
         "held": [(_name(h), [_tag(c) for c in h.get("failed", [])]) for h in held],
         "changes": [(_name(c), c.get("old_price"), c.get("new_price")) for c in changes],
         "status": status, "kept": len(hp.get("kept") or []),
@@ -198,6 +200,8 @@ def _needs(r: dict) -> list[tuple[str, str, str]]:
             out.append((g["label"], f"<b>{g['confirm']}</b> to confirm{d}",
                         f"{g['confirm']} to confirm" + (f", {g['differ']} differ" if g["differ"] else "")))
     out += [(f"Page matching {s['count']} laptops", _E(s["name"]), s["name"]) for s in r["several"]]
+    if r["no_family"]:
+        out.append(("New laptops with no family", f"<b>{r['no_family']}</b>", str(r["no_family"])))
     if r["spec_text"]:
         out.append(("Spec text to check", f"<b>{r['spec_text']}</b>", str(r["spec_text"])))
     return out

@@ -176,3 +176,13 @@ def test_existing_neighbours_unchanged(cpu, expected_gpu):
 )
 def test_ryzen_5_7535u_has_its_own_entry(cpu, expected_gpu):
     assert integrated_lookup(cpu) == expected_gpu
+
+
+def test_x1_26_101_reads_as_the_x1_26_100_row():
+    """PassMark has no X126101 row; ASUS's S5408/S5608 use it (8 cores, 2.97 GHz vs 3.0)."""
+    table = CPU_TABLE
+    for name in ("Snapdragon X X1 26 101 Processor", "Snapdragon\u00ae X X1-26-101"):
+        assert resolve_cpu(name, table)["score"] == 16423
+    assert resolve_cpu("Snapdragon X X1 26 100 Processor", table)["score"] == 16423
+    assert integrated_lookup("Snapdragon X X1 26 101 Processor") == integrated_lookup("Snapdragon X X1 26 100 Processor")
+    assert integrated_lookup("Snapdragon X X1 26 101 Processor") == "Qualcomm Adreno X1-45 GPU"
