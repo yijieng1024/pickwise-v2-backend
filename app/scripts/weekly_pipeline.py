@@ -140,6 +140,7 @@ def step_scrape(run: Run) -> dict:
                 "skipped": report.skipped,
                 "failed_pages": [{"url": r.url, "error": r.error} for r in report.results if r.status == "failed"],
                 "skus_seen": sorted(set(report.skus_seen)), "discontinued_skus": sorted(set(report.discontinued_skus)),
+                "removed_skus": sorted(set(report.removed_skus)),
                 "prices_confirmed": report.prices_confirmed}
 
     sites = run.settings.sites()
@@ -421,9 +422,23 @@ def mark_reactivated(session: Session, back: list[dict]) -> None:
 def stamp_sku_gone(session: Session, scrape: dict, now: datetime) -> dict:
     """laptop_skus.gone_at from this scrape: set (once) on a SKU found gone, cleared on one
     on sale again. The SKU-price rule reads it. A SKU this scrape did not fetch is left as it is."""
+    return stamp_gone(session, hp_gone_skus(scrape), hp_live_skus(scrape), now)
+
+
+def rog_gone_skus(scrape: dict) -> set[str]:
+    """ROG SKUs a fetched page no longer lists, unless another page lists them now."""
+    from app.laptops.price_guide import sku_key
+    return {sku_key(s) for s in scrape.get("removed_skus") or []} - {sku_key(s) for s in scrape.get("skus_seen") or []}
+
+
+def rog_live_skus(scrape: dict) -> set[str]:
+    from app.laptops.price_guide import sku_key
+    return {sku_key(s) for s in scrape.get("skus_seen") or []}
+
+
+def stamp_gone(session: Session, gone: set[str], live: set[str], now: datetime) -> dict:
     from app.laptops.laptop_models import LaptopSku
     from app.laptops.price_guide import sku_key
-    gone, live = hp_gone_skus(scrape), hp_live_skus(scrape)
     went, back = [], []
     for row in session.exec(select(LaptopSku)).all():
         key = sku_key(row.sku)
@@ -440,8 +455,9 @@ def stamp_sku_gone(session: Session, scrape: dict, now: datetime) -> dict:
     return {"gone": went, "back_on_sale": back}
 
 
-def sku_price_changes(session: Session, apply: bool, gone: frozenset = frozenset()) -> list[dict]:
-    """Active HP laptops whose price is not the lowest of their SKUs still on sale (rule_price),
+def sku_price_changes(session: Session, apply: bool, gone: frozenset = frozenset(),
+                      host: str = "www.hp.com") -> list[dict]:
+    """Active laptops of one re-scraped site (HP, or ROG: rog.asus.com) whose price is not the lowest of their SKUs still on sale (rule_price),
     old and new. With *apply*, writes the new price and a price-history row (source page), like
     any other price change; *gone* adds SKUs (sku_key form) to treat as gone, for a dry run that
     has not stamped them."""
@@ -453,11 +469,12 @@ def sku_price_changes(session: Session, apply: bool, gone: frozenset = frozenset
     for row in session.exec(select(LaptopSku)).all():
         skus[row.laptop_id].append((row.price_rm, bool(row.gone_at) or sku_key(row.sku) in gone))
     changes = []
-    for l in session.exec(
-        select(Laptop).join(LaptopBrand, LaptopBrand.id == Laptop.brand_id)
-        .where(func.lower(LaptopBrand.name) == "hp", Laptop.status == LaptopStatus.ACTIVE.value)
-        .order_by(Laptop.model_code)
+    for l, brand in session.exec(
+        select(Laptop, LaptopBrand.name).join(LaptopBrand, LaptopBrand.id == Laptop.brand_id)
+        .where(Laptop.status == LaptopStatus.ACTIVE.value).order_by(Laptop.model_code)
     ).all():
+        if _sku_host(brand.lower(), l.product_name) != host:
+            continue
         new = rule_price(l.price_rm, skus.get(l.id, []))
         if new and new != l.price_rm:
             changes.append({"laptop_id": str(l.id), "model_code": l.model_code, "product_name": l.product_name,
@@ -493,6 +510,17 @@ def step_hp_status(run: Run) -> dict:
     return hp_status_changes(run.session, scrape)
 
 
+def step_rog_status(run: Run) -> dict:
+    """ROG SKUs off their page get gone_at (back on a page: cleared), then ROG laptops take the
+    lowest price among their SKUs on sale. {} when the ASUS scrape did not run or failed."""
+    scrape = (run.results.get("scrape") or {}).get("asus")
+    if not scrape or "error" in scrape or "rog.asus.com" not in run.settings.sites().get("asus", []):
+        return {}
+    out = stamp_gone(run.session, rog_gone_skus(scrape), rog_live_skus(scrape), datetime.now(timezone.utc))
+    out["price_changes"] = len(sku_price_changes(run.session, apply=True, host="rog.asus.com"))
+    return out
+
+
 def step_pick_scores(run: Run, generate: Optional[Callable[[Session], dict]] = None) -> dict:
     """Generate-all on every run (Jack, 2026-11-15): processing can change a scored spec
     with no price change and nothing going live (job 96e4fef1), and one run a week is cheap."""
@@ -505,6 +533,7 @@ STEPS: tuple[tuple[str, Callable[[Run], dict]], ...] = (
     ("crawl", step_crawl),
     ("scrape", step_scrape),
     ("hp_status", step_hp_status),
+    ("rog_status", step_rog_status),
     ("process", step_process),
     ("guides", step_guides),
     ("passmark", step_passmark),

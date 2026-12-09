@@ -34,6 +34,7 @@ from sqlmodel import Session, select
 
 from app.laptops.brand_model import LaptopBrand
 from app.processor.apple_name import SPECS_PAGES
+from app.laptops.price_guide import sku_key
 from app.processor.engine import raw_sku
 from app.scraper.apple_options_fetch import run_options_step
 from app.scraper.apple_scraper import crawl_apple_specs_links, scrape_apple_buy_page, scrape_official_website
@@ -150,6 +151,8 @@ class BulkScrapeReport:
     #: Of those, the SKUs of HP pages marked schema.org/Discontinued (the weekly run's check).
     #: Not stored on the raw row: a new key there would make every page "changed".
     discontinued_skus: List[str] = field(default_factory=list)
+    #: ROG pages fetched whole: SKUs stored for the page that it no longer lists.
+    removed_skus: List[str] = field(default_factory=list)
     #: Laptops whose "Last checked" an unchanged page moved: it showed their stored price.
     prices_confirmed: int = 0
 
@@ -368,6 +371,14 @@ async def _process_target(
     finally:
         if brand_name.lower() not in HTML_UPLOAD_BRANDS:
             await asyncio.sleep(LIVE_FETCH_PAUSE_S)
+
+    # A ROG page that loaded and lists no longer a SKU it was stored with: that SKU is off its page.
+    if urlsplit(url).netloc.lower() == "rog.asus.com" and variant_results and all(
+        v.get("status") != "failed" for v in variant_results
+    ):
+        listed = {sku_key(s) for s in (raw_sku({"scraped_features": v.get("raw_specs", [])}) for v in variant_results) if s}
+        before = (raw_sku(r.raw_specs_dump) for r in session.exec(select(RawScrapLaptop).where(stored_rows_of(url))).all())
+        report.removed_skus += [s for s in before if s and sku_key(s) not in listed]
 
     # Process each variant result
     url_had_failure = False

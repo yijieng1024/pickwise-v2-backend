@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 from tests.unit._adapters import _lowest_sku_price
-from tests.unit._adapters import sku_price
+from tests.unit._adapters import price_guide, sku_price
 from tests.unit._adapters import weekly_pipeline as wp
 
 
@@ -54,3 +54,22 @@ def test_stamp_sets_gone_once_and_clears_when_back():
     out = wp.stamp_sku_gone(S([gone_row, back_row, other]), scrape, "now")
     assert gone_row.gone_at == "now" and back_row.gone_at is None and other.gone_at is None
     assert out == {"gone": ["DP7W3PA"], "back_on_sale": ["D4QK8PA"]}
+
+
+def test_rog_skus_off_their_page_are_gone_unless_another_page_lists_them():
+    scrape = {"removed_skus": ["G815L-MS9063W", "G835L-WSA154W"], "skus_seen": ["G835L-WSA154W-X", "G815LR-XYZ"]}
+    assert len(wp.rog_gone_skus(scrape)) == 2  # neither is listed by another page
+    scrape["skus_seen"].append("G815L-MS9063W")
+    assert len(wp.rog_gone_skus(scrape)) == 1  # listed again on another page: not gone
+
+
+def test_stamp_gone_sets_once_and_clears_when_listed_again():
+    gone_row, back_row = _sku("A1", 100, False), _sku("B1", 200, True)
+
+    class S(_Rows):
+        def add(self, _r): pass
+        def commit(self): pass
+
+    out = wp.stamp_gone(S([gone_row, back_row]), {price_guide.sku_key("A1")}, {price_guide.sku_key("B1")}, "now")
+    assert gone_row.gone_at == "now" and back_row.gone_at is None
+    assert out == {"gone": ["A1"], "back_on_sale": ["B1"]}
