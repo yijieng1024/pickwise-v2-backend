@@ -250,6 +250,10 @@ def test_a_catalog_row_no_guide_covers_needs_a_price_by_hand():
     ("Snapdragon X X1 26 100 Processor", "Snapdragon X X1-26-100"),
     ("Snapdragon X2 Elite X2E88100", "Snapdragon X2 Elite (18-core) X2E88100"),
     ("Intel Core i5-13450HX Processor Processor", "13th Gen Intel Core i5-13450HX"),
+    # The Q4 consumer guide's "™" arrives as the C1 control U+0099.
+    ("AMD Ryzen\x99 AI 7 445 Processor", "AMD Ryzen AI 7 445"),
+    ("AMD Ryzen\x99 AI Max+ 395 Processor", "AMD Ryzen AI Max+ 395"),
+    ("AMD Ryzen\x99 5 220 Processor", "AMD Ryzen™ 5 220 Processor"),
 ])
 def test_one_cpu_in_two_spellings_has_one_key(left, right):
     assert cpu_part(left) == cpu_part(right) is not None
@@ -271,3 +275,11 @@ def test_a_cpu_string_with_no_part_number_has_no_key():
     assert cpu_part("AMD HAWK POIN R7 6C") is None  # printed on ROG p84
     assert cpu_part("Unknown") is None
     assert cpu_part(None) is None
+
+
+def test_a_guide_cpu_with_the_mangled_trademark_still_matches_its_laptop():
+    laptop = catalog(model_code="asus-vivobook-s16-m3607", name="ASUS Vivobook S16 (M3607G)", cpu="AMD Ryzen AI 7 445", ram=16, ssd=512)
+
+    result = match([guide(sku="M3607G-ASH645WS", cpu="AMD Ryzen\x99 AI 7 445 Processor", ram=16, ssd=512)], [laptop])
+
+    assert [c.id for c, _ in result.matched] == ["a"]

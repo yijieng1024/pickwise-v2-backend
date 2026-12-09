@@ -36,7 +36,7 @@ NOT_A_LAPTOP = re.compile(
 )
 _PRICE = re.compile(r"^RM\s?(\d{1,3}(?:,\d{3})+|\d{3,})$")
 _MONEY = re.compile(r"^(\d{1,3}(?:,\d{3})+|\d{3,})$")
-_MARKS = dict.fromkeys(map(ord, "®™©"), " ")  # a space: "Intel®Core™" has none of its own
+_MARKS = dict.fromkeys(map(ord, "®™©\x99"), " ")  # a space: "Intel®Core™" has none of its own
 _CPU_START = re.compile(r"\b(Intel|AMD|Qualcomm|Snapdragon)\b")
 _CORE_COUNT = re.compile(r"\(\d+-core\)\s*", re.IGNORECASE)  # "X2 Elite (18-core) X2E88100"
 _CPU_END = re.compile(

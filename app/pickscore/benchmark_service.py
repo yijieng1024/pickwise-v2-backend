@@ -38,7 +38,9 @@ GPU_CONFIDENCE_THRESHOLD = 0.85
 # since August.
 CONFIDENCE_THRESHOLD = GPU_CONFIDENCE_THRESHOLD
 
-_JUNK = dict.fromkeys(map(ord, "®™©℠⁰¹²³⁴⁵⁶⁷⁸⁹\u2018\u2019\u201c\u201d"), None)
+# \x99 is a ™ read in the wrong encoding (cp1252 byte 0x99 as a C1 control): the Q4 consumer
+# guide's CPU text carries it ("Ryzen\x99 AI 7 445"), which kept "ryzen ai" from matching.
+_JUNK = dict.fromkeys(map(ord, "®™©℠⁰¹²³⁴⁵⁶⁷⁸⁹\u2018\u2019\u201c\u201d\x99"), None)
 
 # Apple writes "M5 (10-core)"; PassMark writes "Apple M5 10 Core". Same part,
 # 0.882 apart -- correct, and gated once CPU confidence went to 0.90
