@@ -182,6 +182,11 @@ _INTEGRATED_GPU_BY_CPU: dict[str, str] = {
     # faster), so it sits between UHD and Iris Xe, nearer UHD. Small sample
     # (n=2 to 4). Replace this once PassMark has a real row.
     "core 5 320": "Intel UHD Graphics",
+    # DERIVED, same reasoning and same row as the Core 5 320 above. Intel's Core
+    # Series 3 datasheet and Notebookcheck give the Core 7 350 the same iGPU: Intel
+    # Graphics with 2 Xe3 cores (32 EUs) at up to 2.6 GHz, so PassMark has no row
+    # for it either; Notebookcheck's first 350 benchmarks again put it below Iris Xe.
+    "core 7 350": "Intel UHD Graphics",
 
     # --- Intel, Raptor Lake-H and Alder Lake-N ---------------------------
     "core i7-13620h": "Intel UHD Graphics",
@@ -192,6 +197,9 @@ _INTEGRATED_GPU_BY_CPU: dict[str, str] = {
     "intel n150": "Intel UHD Graphics",
     "n355": "Intel UHD Graphics",
     "n4500": "Intel UHD Graphics",
+    # Intel ARK 231805: "Intel UHD Graphics", 32 EUs at up to 1.25 GHz (Alder Lake-N).
+    # PassMark has no per-EU row, only the generic one the N100 and N150 use above.
+    "core i3-n305": "Intel UHD Graphics",
 
     # --- AMD, Ryzen AI 300/400 (Strix, Krackan, Gorgon, Strix Halo) ------
     "ryzen ai 9 hx 370": "Radeon 890M",
@@ -206,6 +214,11 @@ _INTEGRATED_GPU_BY_CPU: dict[str, str] = {
     "ryzen ai 7 pro 450": "Radeon 860M",   # AMD product page: Graphics Model "AMD Radeon™ 860M"
     "ryzen ai max pro 385": "Radeon 8050S", # AMD product page: Graphics Model "Radeon 8050S Graphics"
     "ryzen 5 pro 230": "Radeon 760M",      # AMD product page: Graphics Model "AMD Radeon™ 760M"
+
+    # --- AMD, Ryzen 3000-series mobile (Picasso) -------------------------
+    # AMD product page: Radeon Vega 8, 8 cores at 1200 MHz. PassMark has a row for
+    # this exact CPU (1315); it is the same silicon as the 3500U (Notebookcheck).
+    "ryzen 5 3501u": "Radeon Vega 8 Ryzen 5 3501U",
 
     # --- AMD, Ryzen 7000-series mobile and rebrands ----------------------
     "ryzen 7 7730u": "Ryzen 7 7730U with Radeon Graphics",

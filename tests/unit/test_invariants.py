@@ -185,9 +185,27 @@ def test_apple_map_targets_are_names_not_numbers():
 
 def test_integrated_map_size():
     """59 entries (9 HP CPUs added 2026-10-25, the Ryzen 5 7535U 2026-11-10, the Core Ultra 7
-    155H and Core 5 320 2026-11-15), zero unmapped
+    155H and Core 5 320 2026-11-15, the Core 7 350, Core i3-N305 and Ryzen 5 3501U 2026-12-09), zero unmapped
     across the active catalog."""
-    assert len(integrated_gpu_map()) == 59
+    assert len(integrated_gpu_map()) == 62
+
+
+@pytest.mark.parametrize(
+    "cpu,gpu",
+    [
+        # Derived: same iGPU (2 Xe3) and same stand-in row as the Core 5 320.
+        ("Intel Core 7 Processor 350", "Intel UHD Graphics"),
+        ("Intel Core 5 Processor 320", "Intel UHD Graphics"),
+        # Intel ARK 231805: UHD Graphics, 32 EUs; same generic row as the N100.
+        ("Intel Core i3-N305 Processor", "Intel UHD Graphics"),
+        # PassMark has a row for this exact CPU.
+        ("AMD Ryzen 5 3501U", "Radeon Vega 8 Ryzen 5 3501U"),
+    ],
+)
+def test_integrated_map_dec_2026_additions(cpu, gpu):
+    assert integrated_lookup(cpu) == gpu
+    # And "Ryzen AI 7 350" must not be caught by the new "core 7 350" key.
+    assert integrated_lookup("AMD Ryzen AI 7 350") == "Radeon 860M"
 
 
 def test_integrated_map_keys_are_normalized():
