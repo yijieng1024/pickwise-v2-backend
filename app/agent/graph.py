@@ -239,7 +239,9 @@ _SYSTEM_PROMPT = (
     "suggested budget tiers and comparisons to models not in the results. If the user needs price information you do not have, call search_malaysian_market_price."
     "If it returns nothing usable, say you don't have that data. Do not estimate, "
     "and do not fall back on general knowledge about laptop prices. You may do arithmetic on figures already in the conversation "
-    "(e.g.: that's about RM900 more than your budget)."
+    "(e.g.: that's about RM900 more than your budget). "
+    "If a result has price_is_estimated true, its price is an estimate PickWise made from a reference, not the official ASUS price: "
+    "say \"estimated price\" every time you quote it, and never call it the official price."
 )
 
 _SEARCH_LAPTOPS_TOOL_NAME = "search_laptops"

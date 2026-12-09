@@ -4,7 +4,9 @@ from typing import TYPE_CHECKING, List, Optional, Dict, Any
 from datetime import datetime, timezone
 from pydantic import field_validator
 from sqlmodel import Relationship, SQLModel, Field
-from sqlalchemy import Boolean, Column, DateTime, Index, JSON, String, UniqueConstraint, event, func, text
+from sqlalchemy import Boolean, Column, DateTime, Index, JSON, String, Text, UniqueConstraint, event, func, select as sa_select, text
+from sqlalchemy.orm import column_property
+from pydantic import computed_field
 from sqlalchemy.dialects.postgresql import JSONB
 from pgvector.sqlalchemy import Vector
 
@@ -270,6 +272,13 @@ class LaptopRead(LaptopBase):
     price_checked_at: Optional[datetime] = None
     go_live_held: bool = False
     go_live_failures: Optional[list] = None
+    # Where the current price came from (null on the oldest rows); see PriceSource.
+    price_source: Optional[str] = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def price_is_estimated(self) -> bool:
+        return self.price_source == PriceSource.ESTIMATED.value
 
 
 class LaptopLastPriceRead(LaptopRead):
@@ -326,11 +335,15 @@ class PriceSource(str, Enum):
     APPLE_BUY_PAGE = "apple-buy-page"  # Apple's own price, from the Apple MY buy page
     GUIDE = "guide"  # a product guide import
     MANUAL = "manual"  # typed in by an admin
+    WEBSITE = "website"  # read by hand off the maker's website
+    ESTIMATED = "estimated"  # a guess from a reference (a retailer, a sibling): lowest priority
 
 
 # Every price before 2026-11-01 (null source) came from a maker's site or Jack, so all
 # of these count; a source added later is not official until it is listed here.
-OFFICIAL_SOURCES = {None, *(s.value for s in PriceSource)}
+# An estimate is never official: it is a reference price, and a discontinued laptop's
+# "last official price" must not show one.
+OFFICIAL_SOURCES = {None, *(s.value for s in PriceSource if s is not PriceSource.ESTIMATED)}
 
 
 def last_official_price(price_rm, price_checked_at, history) -> tuple[Optional[float], Optional[datetime]]:
@@ -359,11 +372,27 @@ class LaptopPriceHistory(SQLModel, table=True):
     # counts as "not a guide": the import never overwrites those.
     source: Optional[str] = Field(default=None, max_length=20)
     price_guide_id: Optional[uuid.UUID] = Field(default=None, foreign_key="price_guides.id")
+    # For an "estimated" price: the page it was taken from and/or a short note saying why.
+    source_url: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    source_note: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
 
 
 class LaptopPriceHistoryRead(SQLModel):
     price_rm: float
     recorded_at: datetime
+    source: Optional[str] = None
+    source_url: Optional[str] = None
+    source_note: Optional[str] = None
+
+
+# The source of the laptop's current price: the newest history row's. A read-only, always
+# in-sync column on Laptop (no write site to keep up), so every LaptopRead carries it.
+Laptop.__mapper__.add_property("price_source", column_property(
+    sa_select(LaptopPriceHistory.source)
+    .where(LaptopPriceHistory.laptop_id == Laptop.id)
+    .order_by(LaptopPriceHistory.recorded_at.desc())
+    .limit(1).scalar_subquery()
+))
 
 
 # Precomputed general-mode PickScore, one row per laptop x use case. The table

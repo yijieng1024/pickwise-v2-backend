@@ -143,7 +143,7 @@ def _active(laptop: Laptop, session: Session) -> dict:
         .limit(_HISTORY_POINTS)
     ).all()
 
-    return {
+    out = {
         "found": True,
         "product_name": laptop.product_name,
         "model_code": laptop.model_code,
@@ -153,6 +153,9 @@ def _active(laptop: Laptop, session: Session) -> dict:
             for h in history
         ],
     }
+    if getattr(laptop, "price_source", None) == "estimated":
+        out["price_is_estimated"] = True  # not an official price; see the PRICE CLAIMS rule
+    return out
 
 
 # ─── Layer 2: live listings via Google Shopping (SerpApi) ────────────────

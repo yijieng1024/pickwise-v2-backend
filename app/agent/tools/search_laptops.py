@@ -113,7 +113,7 @@ def _to_result_dict(rc: RankedCandidate) -> dict:
     # frontend cards) uses them either. Kept out of the emitted payload so they
     # don't inflate the LLM context on every follow-up step (Gemini free-tier
     # tokens-per-minute is the binding limit).
-    return {
+    out = {
         "laptop_id": str(laptop.id),
         "model_code": laptop.model_code,
         "product_name": rc.product_name,
@@ -128,6 +128,9 @@ def _to_result_dict(rc: RankedCandidate) -> dict:
         "display_size_inch": laptop.display_size_inch,
         "similarity_score": rc.similarity_score,
     }
+    if getattr(laptop, "price_source", None) == "estimated":
+        out["price_is_estimated"] = True  # the prompt says to tell the user; absent otherwise
+    return out
 
 
 _SEARCH_LAPTOPS_DOC = """

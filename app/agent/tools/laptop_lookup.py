@@ -96,6 +96,8 @@ def _config(row: Mapping) -> dict:
             out["last_official_price"] = "No recorded price"
     else:
         out["price_rm"] = row["price_rm"]
+        if row.get("price_source") == "estimated":
+            out["price_is_estimated"] = True
     return out
 
 
@@ -150,7 +152,7 @@ def read_rows(session: Session) -> list[dict]:
     stmt = (
         select(Laptop.id, Laptop.product_name, LaptopBrand.name.label("brand"), Laptop.status, Laptop.family_id,
                LaptopFamily.name.label("family_name"), Laptop.display_size_inch, Laptop.release_year,
-               Laptop.price_rm, Laptop.price_checked_at)
+               Laptop.price_rm, Laptop.price_checked_at, Laptop.price_source)
         .join(LaptopBrand, LaptopBrand.id == Laptop.brand_id)
         .outerjoin(LaptopFamily, LaptopFamily.id == Laptop.family_id)
         .where(Laptop.status.in_(_FOUND))  # type: ignore[attr-defined]

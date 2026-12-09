@@ -11,6 +11,7 @@ A match that holds only because -W and -WP read as one SKU, or only through the 
 model code, is never written by an apply either: the preview lists it for
 confirmation, and "Use guide price" writes it.
 """
+import os
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -49,12 +50,33 @@ class GuideInUse(Exception):
     """A price history row names this guide, so it is the record of where that price came from."""
 
 
-def decide(stored_price: Optional[float], latest_source: Optional[str], guide_price: float) -> Action:
+def replace_null_source_enabled() -> bool:
+    """One-off switch (Jack, 2026-12-10): let a guide replace a price with no recorded
+    source, which was taken by hand from an earlier guide or the maker's site. Off until
+    the dry run's list is confirmed; set GUIDE_REPLACES_NULL_SOURCE=true on Render after."""
+    return os.environ.get("GUIDE_REPLACES_NULL_SOURCE", "").strip().lower() in ("1", "true", "yes")
+
+
+def is_rog_page(laptop) -> bool:
+    """Priced from a rog.asus.com page, where the page price wins over a guide's."""
+    return "-rog-" in laptop.model_code or laptop.product_name.upper().startswith("ROG ")
+
+
+def decide(stored_price: Optional[float], latest_source: Optional[str], guide_price: float,
+           replace_null: bool = False) -> Action:
     if not stored_price:
         return Action.FILL
     if stored_price == guide_price:
         return Action.CONFIRM
-    return Action.FILL if latest_source == PriceSource.GUIDE.value else Action.DIFFERS
+    # An older guide price or an estimate is replaced; page, website and manual prices are not,
+    # and neither is a null source unless *replace_null* (non-ROG laptops, behind the switch).
+    replaceable = (PriceSource.GUIDE.value, PriceSource.ESTIMATED.value) + ((None,) if replace_null else ())
+    return Action.FILL if latest_source in replaceable else Action.DIFFERS
+
+
+def _action(laptop, sources: dict, guide_price: float) -> Action:
+    return decide(laptop.price_rm, sources.get(laptop.id), guide_price,
+                  replace_null=replace_null_source_enabled() and not is_rog_page(laptop))
 
 
 def _catalog(session: Session) -> list[Laptop]:
@@ -174,7 +196,7 @@ def preview(session: Session, guide: PriceGuide) -> dict:
     for catalog_row, rows in result.matched:
         laptop = by_id[catalog_row.id]
         price = rows[0].price_rm
-        action = decide(laptop.price_rm, sources.get(laptop.id), price)
+        action = _action(laptop, sources, price)
         entry = {
             **_laptop(laptop),
             "guide_price_rm": price,
@@ -275,7 +297,7 @@ def _selectable(session: Session, guide: PriceGuide) -> dict[uuid.UUID, tuple[La
     selectable = {c.id: (by_id[c.id], rows[0].price_rm, rows[0].sku) for c, rows in result.suffix_rule + result.base_code}
     for catalog_row, rows in result.matched:
         laptop = by_id[catalog_row.id]
-        if decide(laptop.price_rm, sources.get(laptop.id), rows[0].price_rm) == Action.DIFFERS:
+        if _action(laptop, sources, rows[0].price_rm) == Action.DIFFERS:
             selectable[laptop.id] = (laptop, rows[0].price_rm, rows[0].sku)
     return selectable
 
@@ -404,7 +426,7 @@ def apply_guide(session: Session, guide_id: uuid.UUID, progress=None) -> dict:
     for catalog_row, rows in result.matched:
         laptop = by_id[catalog_row.id]
         price = rows[0].price_rm
-        action = decide(laptop.price_rm, sources.get(laptop.id), price)
+        action = _action(laptop, sources, price)
         if action == Action.FILL:
             _write_guide_price(session, laptop, price, guide.id, now)
             filled += 1

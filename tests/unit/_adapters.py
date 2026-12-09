@@ -852,3 +852,7 @@ from app.common.local_time import local_day_utc_naive  # noqa: E402,F401
 # A laptop's price from its SKUs on sale (2026-12-09) - app/laptops/sku_price.py, processor/engine.py
 from app.laptops import sku_price  # noqa: E402,F401
 from app.processor.engine import _lowest_sku_price  # noqa: E402,F401
+
+# Estimated prices and the null-source guide rule (test_estimated_price).
+from app.agent.tools import laptop_lookup  # noqa: E402,F401
+from app.laptops import estimated_price, price_guide_service  # noqa: E402,F401
