@@ -25,6 +25,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Awaitable, Callable, Iterable, List, Optional
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -231,8 +232,13 @@ def _update_target(session: Session, target: ScrapeTarget, scrape_status: str) -
 
 # Sites whose pages carry the maker's SKU (plan step 11, decision 6): the processor
 # finds the same laptop by it, so a re-scrape updates a row and makes no second one.
-# www.asus.com (TUF included) has no SKU and goes by the LLM's slug: new URLs only.
+# www.asus.com (TUF included) has no SKU and goes by the LLM's slug: new URLs only,
+# until its first-run dry run is confirmed (Jack, 2026-12-10). Adding it here enables it.
 RESCRAPED_HOSTS = frozenset({"rog.asus.com", "www.hp.com"})
+# Sites with no SKU, compared by content: a changed page is processed (matched by slug),
+# and a variant is unchanged if any stored row of its page says the same, since a new
+# variant shifts the ?v=N positions. Their page price is never read, so it is not compared.
+NO_SKU_HOSTS = frozenset({"www.asus.com"})
 
 
 def rescraped_every_run(url: str) -> bool:
@@ -281,6 +287,15 @@ def unchanged(stored: RawScrapLaptop, fresh: RawScrapLaptop) -> bool:
         and stored.raw_prices == fresh.raw_prices
         and stored.raw_specs_dump == fresh.raw_specs_dump
     )
+
+
+def same_content(stored, fresh) -> bool:
+    """`unchanged` for a NO_SKU_HOSTS page: name and specs, price left out (rows stored
+    before 2026-10-27 carry a page price, which the scraper no longer reads)."""
+    def specs(row):
+        features = (row.raw_specs_dump or {}).get("scraped_features")
+        return {k: v for k, v in features.items() if k != "Price"} if isinstance(features, dict) else features
+    return stored.raw_product_name == fresh.raw_product_name and specs(stored) == specs(fresh)
 
 
 def _page_price(raw_prices) -> float:
@@ -380,6 +395,14 @@ async def _process_target(
         before = (raw_sku(r.raw_specs_dump) for r in session.exec(select(RawScrapLaptop).where(stored_rows_of(url))).all())
         report.removed_skus += [s for s in before if s and sku_key(s) not in listed]
 
+    # A no-SKU page's rows as stored, copied before the loop replaces any of them.
+    no_sku = urlsplit(url).netloc.lower() in NO_SKU_HOSTS and rescraped_every_run(url)
+    before_rows = [
+        SimpleNamespace(raw_product_name=r.raw_product_name, raw_specs_dump=r.raw_specs_dump,
+                        processing_status=r.processing_status)
+        for r in session.exec(select(RawScrapLaptop).where(stored_rows_of(url))).all()
+    ] if no_sku else []
+
     # Process each variant result
     url_had_failure = False
     url_variants_saved = 0
@@ -422,8 +445,15 @@ async def _process_target(
         ).first()
         # ROG and HP: the stored row stays when nothing changed, and when the page
         # fetched now has no SKU, because processing it again would then go by the slug.
+        # No SKU: a variant any stored row of the page already says is not processed
+        # again. One that moved position is stored there under that row's status, or
+        # the next run would find it nowhere and send it to the LLM.
+        twin = next((r for r in before_rows if same_content(r, raw_laptop)), None)
+        if twin:
+            raw_laptop.processing_status = twin.processing_status
         if stored and rescraped_every_run(url) and (
-            raw_sku(raw_laptop.raw_specs_dump) is None or unchanged(stored, raw_laptop)
+            same_content(stored, raw_laptop) if no_sku
+            else raw_sku(raw_laptop.raw_specs_dump) is None or unchanged(stored, raw_laptop)
         ):
             url_variants_kept += 1
             report.prices_confirmed += confirm_price(session, raw_laptop)
@@ -433,7 +463,10 @@ async def _process_target(
             session.flush()
         session.add(raw_laptop)
         session.commit()
-        url_variants_saved += 1
+        if twin:
+            url_variants_kept += 1
+        else:
+            url_variants_saved += 1
 
     # Stamp status based on outcome
     final_status = (

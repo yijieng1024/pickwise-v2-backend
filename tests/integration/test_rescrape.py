@@ -216,3 +216,25 @@ def test_an_unchanged_page_moves_last_checked_only_when_it_shows_the_stored_pric
     assert report.prices_confirmed == int(confirmed)
     assert (laptop.price_checked_at > OLD_CHECK) is confirmed
     assert laptop.updated_at == updated_at, "a confirmed price is not a catalog change"
+
+
+def test_a_new_www_variant_is_the_only_one_processed_though_the_others_move(session, monkeypatch):
+    """No SKU: positions shift when ASUS adds a variant, and the old page price is not a change."""
+    monkeypatch.setattr(bulk_scraper, "RESCRAPED_HOSTS", bulk_scraper.RESCRAPED_HOSTS | {"www.asus.com"})
+    brand = LaptopBrand(name="ASUS")
+    session.add(brand)
+    session.commit()
+    _stored(session, brand, WWW_URL, _variant("Model", "KA", "RM5,300.00", "?v=1"))
+    _stored(session, brand, WWW_URL, _variant("Model", "GA", "RM5,300.00", "?v=2"))
+    _target(session, brand, WWW_URL)
+    pages = {WWW_URL: [_variant("Model", code, "N/A", f"?v={n}") for n, code in enumerate(("HA", "KA", "GA"), 1)]}
+
+    def stored_now():
+        session.expire_all()
+        return {r.source_url[-4:]: (r.raw_product_name, r.processing_status)
+                for r in session.exec(select(RawScrapLaptop)).all()}
+
+    for _ in range(2):  # the second run changes nothing
+        _scrape(session, monkeypatch, brand, pages)
+        assert stored_now() == {"?v=1": ("Laptop HA", "pending"), "?v=2": ("Laptop KA", "completed"),
+                                "?v=3": ("Laptop GA", "completed")}

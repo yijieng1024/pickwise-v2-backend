@@ -5,9 +5,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlmodel import Session
 
-import app.all_models  # noqa: F401
-from app.laptops.price_guide_model import PriceGuide
-from app.laptops.price_guide_service import GuideSuperseded, apply_guide, check_latest
+from tests.unit._adapters import PriceGuide, price_guide_service
 
 
 def _guide(kind, month, name):
@@ -22,7 +20,7 @@ def test_an_older_guide_of_a_kind_is_refused_before_anything_is_read():
         q3, q4, other = _guide("consumer", 9, "q3"), _guide("consumer", 12, "q4"), _guide("rog", 1, "rog")
         session.add_all([q3, q4, other])
         session.commit()
-        check_latest(session, q4)
-        check_latest(session, other)  # the latest of its own kind, however old
-        with pytest.raises(GuideSuperseded, match="q4"):
-            apply_guide(session, q3.id)  # only price_guides exists here, so nothing else was touched
+        price_guide_service.check_latest(session, q4)
+        price_guide_service.check_latest(session, other)  # the latest of its own kind, however old
+        with pytest.raises(price_guide_service.GuideSuperseded, match="q4"):
+            price_guide_service.apply_guide(session, q3.id)  # only price_guides exists here, so nothing else was touched

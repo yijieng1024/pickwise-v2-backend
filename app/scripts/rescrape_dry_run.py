@@ -5,6 +5,7 @@ and reads the database, and writes nothing. There is no --apply.
 
     python -m app.scripts.rescrape_dry_run                 # every target, about 10 minutes
     python -m app.scripts.rescrape_dry_run --limit 5       # the first 5 targets of each site
+    python -m app.scripts.rescrape_dry_run --asus-www      # every www.asus.com target (see plan_asus)
 
 Reads TEST_DATABASE_URL unless RESCRAPE_DRY_RUN_TARGET=production is set, and checks that
 the URL is the database it claims to be (app/common/db_target.py). The connection is
@@ -44,10 +45,10 @@ from app.common.db_target import host_of, write_target
 from app.laptops.brand_model import LaptopBrand
 from app.laptops.laptop_models import Laptop, LaptopSku
 from app.laptops.price_guide import sku_key
-from app.laptops.sku_match import page_specs, same_machines
+from app.laptops.sku_match import laptop_specs, model_code, names_code, page_specs, same_machines
 from app.processor.engine import raw_sku
 from app.scraper.asus_scraper import scrape_asus_laptop_specs
-from app.scraper.bulk_scraper import LIVE_FETCH_PAUSE_S, RESCRAPED_HOSTS, rescraped_every_run, unchanged
+from app.scraper.bulk_scraper import LIVE_FETCH_PAUSE_S, RESCRAPED_HOSTS, same_content, rescraped_every_run, unchanged
 from app.scraper.hp_scraper import scrape_hp_laptop_specs
 from app.scraper.models import RawScrapLaptop, ScrapeTarget
 
@@ -57,7 +58,8 @@ _TARGETS = ScrapeTarget.__table__
 _RAW = RawScrapLaptop.__table__
 _SKUS = LaptopSku.__table__
 
-_SCRAPE = {"rog.asus.com": scrape_asus_laptop_specs, "www.hp.com": scrape_hp_laptop_specs}
+_SCRAPE = {"rog.asus.com": scrape_asus_laptop_specs, "www.asus.com": scrape_asus_laptop_specs,
+           "www.hp.com": scrape_hp_laptop_specs}
 _LAPTOP_FIELDS = ("id", "brand_id", "product_name", "model_code", "manufacturer_sku", "status", "price_rm",
                   "processor_model", "gpu_model", "ram_gb", "ssd_gb", "display_size_inch")
 
@@ -159,6 +161,82 @@ def price_differences(rows: list[dict]) -> list[dict]:
     ]
 
 
+def in_catalog(name: str, features: Any, laptops: list[Any]) -> list[Any]:
+    """The catalog laptops that are this configuration: same line and specs, or the same
+    model family (M3607 of M3607HA) with the same CPU, RAM and storage."""
+    specs = page_specs(features)
+    if specs is None:
+        return []
+    found = same_machines(name, specs, laptops)
+    family = re.match(r"[A-Z]+\d+", model_code(name) or "")
+    if found or not family:
+        return found
+    pattern = re.compile(rf"(?<![A-Z0-9]){family.group()}")
+    return [l for l in laptops if pattern.search(f"{l.product_name} {l.model_code}".upper())
+            and (laptop_specs(l).cpu, l.ram_gb, laptop_specs(l).storage_gb) == (specs.cpu, specs.ram_gb, specs.storage_gb)]
+
+
+def plan_asus(variants: Iterable[Any], stored: dict[str, list[Any]], laptops: list[Any]) -> list[dict]:
+    """
+    What a first www.asus.com re-scrape would send to the LLM, and which configurations
+    the catalog does not have. variants: page, brand_id, row (raw_product_name,
+    raw_specs_dump). stored: each page's raw rows. Calls no LLM, so it cannot say which
+    laptop the LLM's slug would hit.
+    """
+    rows = []
+    for v in variants:
+        name, features = v.row.raw_product_name, v.row.raw_specs_dump["scraped_features"]
+        llm = not any(same_content(old, v.row) for old in stored.get(v.page, []))
+        found = in_catalog(name, features, [l for l in laptops if l.brand_id == v.brand_id])
+        specs = page_specs(features)
+        rows.append({"page": v.page, "name": name, "llm": llm, "specs": specs, "laptops": found,
+                     "new": specs is not None and not found})
+    return rows
+
+
+async def run_asus_www(engine, limit: Optional[int]) -> None:
+    with engine.connect() as connection:
+        connection.execute(text("SET TRANSACTION READ ONLY"))
+        targets = [t for t in connection.execute(
+            select(_TARGETS.c.url, _TARGETS.c.brand_id).where(_TARGETS.c.is_active.is_(True))
+            .where(_TARGETS.c.url.like("https://www.asus.com/%")).order_by(_TARGETS.c.url))]
+        stored: dict = collections.defaultdict(list)
+        for r in connection.execute(select(_RAW.c.source_url, _RAW.c.raw_product_name, _RAW.c.raw_specs_dump)
+                                    .where(_RAW.c.source_url.like("https://www.asus.com/%"))):
+            stored[r.source_url.split("?v=")[0]].append(r)
+        laptops = read_laptops(connection)
+    targets = targets[:limit] if limit else targets
+
+    variants, failures = [], []
+    for n, target in enumerate(targets, start=1):
+        print(f"fetching {n}/{len(targets)} {target.url}", file=sys.stderr)
+        for result in await scrape_asus_laptop_specs(target.url, None):
+            if result.get("status") == "failed":
+                failures.append((target.url, result.get("error", "unknown error")))
+                continue
+            variants.append(SimpleNamespace(page=target.url, brand_id=target.brand_id, row=SimpleNamespace(
+                raw_product_name=result.get("product_name", "Unknown Model"),
+                raw_specs_dump={"scraped_features": result.get("raw_specs", [])})))
+        await asyncio.sleep(LIVE_FETCH_PAUSE_S)
+
+    rows = plan_asus(variants, stored, laptops)
+    for title, wanted in (("NEW (not in catalog)", lambda r: r["new"]),
+                          ("SPECS UNREADABLE", lambda r: r["specs"] is None)):
+        print(f"\n{title}:")
+        for r in filter(wanted, rows):
+            s = r["specs"]
+            print(f"  {r['name']}" + (f"  | {s.cpu} / {s.gpu} / {s.ram_gb}GB / {s.storage_gb}GB" if s else "") + f"\n    {r['page']}")
+    print("\nFAILED (redirect, 404 or unreadable):")
+    for page, error in failures:
+        print(f"  {page}  {error}")
+    changed = [r for r in rows if r["llm"]]
+    print(f"\n{len(targets)} pages, {len(rows)} variants, {len(failures)} failed pages")
+    print(f"LLM calls on the first run: {len(changed)} (pages with one: {len({r['page'] for r in changed})}; "
+          f"already in the catalog {sum(1 for r in changed if r['laptops'])}, not in it {sum(1 for r in changed if r['new'])}, "
+          f"unreadable {sum(1 for r in changed if r['specs'] is None)})")
+    print(f"unchanged: {len(rows) - len(changed)}; new variants: {sum(1 for r in rows if r['new'])}")
+
+
 def read_targets(connection: Connection) -> list[Any]:
     """Every active target on a re-scraped site, with its brand."""
     return [t for t in connection.execute(
@@ -226,6 +304,7 @@ def _laptop_text(laptop: Optional[Any]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--limit", type=int, help="only the first N targets of each site")
+    parser.add_argument("--asus-www", action="store_true", help="report the first www.asus.com re-scrape")
     args = parser.parse_args()
 
     load_dotenv()
@@ -233,6 +312,9 @@ def main() -> int:
     print(f"dry run, reading {host_of(url)}; nothing is written")
 
     engine = create_engine(url)
+    if args.asus_www:
+        asyncio.run(run_asus_www(engine, args.limit))
+        return 0
     with engine.connect() as connection:
         connection.execute(text("SET TRANSACTION READ ONLY"))
         targets, stored, laptops = read_targets(connection), read_stored(connection), read_laptops(connection)

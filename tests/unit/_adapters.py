@@ -856,3 +856,10 @@ from app.processor.engine import _lowest_sku_price  # noqa: E402,F401
 # Estimated prices and the null-source guide rule (test_estimated_price).
 from app.agent.tools import laptop_lookup  # noqa: E402,F401
 from app.laptops import estimated_price, price_guide_service  # noqa: E402,F401
+
+# --------------------------------------------------------------------------
+# The latest-guide guard and the www.asus.com re-scrape (2026-12-10)
+# --------------------------------------------------------------------------
+import app.all_models  # noqa: E402,F401
+from app.laptops.price_guide_model import PriceGuide  # noqa: E402,F401
+from app.scripts.rescrape_dry_run import plan_asus  # noqa: E402,F401
