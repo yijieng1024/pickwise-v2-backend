@@ -67,8 +67,8 @@ def main() -> int:
         backup.write_text(json.dumps({"laptops": [[str(i), code, price] for i, code, _n, price in laptops],
                                       "laptop_skus": [[str(i), s, p] for i, s, p in skus]}, indent=1), encoding="utf-8")
         print(f"backup of every active HP laptop price and SKU price: {backup}")
-        gone = hp_gone_skus(asyncio.run(fetch_scrape(urls)))
         c.rollback()
+    gone = hp_gone_skus(asyncio.run(fetch_scrape(urls)))
     result = changes(laptops, skus, gone)
     print(f"\n{len(result)} of {len(laptops)} active HP laptops would change price:")
     for r in result:
