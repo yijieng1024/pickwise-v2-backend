@@ -169,6 +169,12 @@ class Laptop(LaptopBase, table=True):
     go_live_held: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, server_default=text("false"))
     )
+    # Who discontinued this laptop: `hp_rule` when the weekly run did (its SKUs were all off
+    # HP's store), so a later run may send it back through the go-live check; null for
+    # everything else, a laptop an admin discontinued by hand included, which no run
+    # re-activates. Cleared by any admin status change (PUT /laptops/{id}).
+    # Not on LaptopBase, so no request body can set it.
+    discontinued_by: Optional[str] = Field(default=None, sa_column=Column(String(20), nullable=True))
     # The conditions the last go-live check found failing, for the admin catalog.
     # Null when not held, or held and not checked yet.
     go_live_failures: Optional[list] = Field(default=None, sa_column=Column(JSONB, nullable=True))

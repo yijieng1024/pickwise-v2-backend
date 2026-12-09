@@ -14,6 +14,8 @@ Steps, in order, each one the service function the admin's buttons call:
   lock        another scrape or processing job active: the run is skipped
   crawl       feed crawl of each brand with a site switched on, queueing only those sites
   scrape      bulk scrape of the same sites
+  hp_status   HP laptops whose SKUs are all off the store are discontinued; ones the rule
+              discontinued that have a SKU on sale again go back to the go-live check
   process     the AI processor over every pending raw row (it runs the go-live check too)
   guides      apply of the latest guide of each kind
   passmark    PassMark CPU and GPU refresh
@@ -359,28 +361,81 @@ def hp_active_laptops(session: Session) -> list[dict]:
     return out
 
 
+def hp_live_skus(scrape: dict) -> set[str]:
+    """sku_key of every HP SKU whose page loaded this scrape without the Discontinued marker. Pure."""
+    from app.laptops.price_guide import sku_key
+    return {sku_key(s) for s in scrape.get("skus_seen") or []} - {sku_key(s) for s in scrape.get("discontinued_skus") or []}
+
+
+def reactivated_laptops(laptops: list[dict], live: set[str]) -> list[dict]:
+    """The laptops (discontinued by the HP rule, with their SKUs) that have at least one SKU in *live*. Pure."""
+    from app.laptops.price_guide import sku_key
+    return [{k: l[k] for k in ("laptop_id", "model_code", "product_name", "skus")}
+            for l in laptops if any(sku_key(s) in live for s in l["skus"])]
+
+
+HP_RULE = "hp_rule"  # laptops.discontinued_by: set by this rule, and the only thing it ever undoes
+
+
+def hp_discontinued_by_rule(session: Session) -> list[dict]:
+    """HP laptops the rule discontinued and an admin has not touched since (PUT clears the marker)."""
+    from app.laptops.laptop_models import Laptop, LaptopSku, LaptopStatus
+    skus: dict = collections.defaultdict(set)
+    for laptop_id, sku in session.exec(select(LaptopSku.laptop_id, LaptopSku.sku)).all():
+        skus[laptop_id].add(sku)
+    return [{"laptop_id": str(l.id), "model_code": l.model_code, "product_name": l.product_name,
+             "skus": sorted({*skus.get(l.id, ()), *([l.manufacturer_sku] if l.manufacturer_sku else [])})}
+            for l in session.exec(select(Laptop).where(
+                Laptop.status == LaptopStatus.DISCONTINUED.value, Laptop.discontinued_by == HP_RULE)).all()]
+
+
 def mark_discontinued(session: Session, changed: list[dict]) -> None:
-    """Status only, through the ORM so updated_at is stamped. Never the other way:
-    nothing here re-activates a laptop (a page back in stock leaves it discontinued)."""
+    """Status and who did it, through the ORM so updated_at is stamped."""
     from uuid import UUID
     from app.laptops.laptop_models import Laptop, LaptopStatus
     for entry in changed:
         laptop = session.get(Laptop, UUID(entry["laptop_id"]))
         if laptop is not None and laptop.status == LaptopStatus.ACTIVE.value:
             laptop.status = LaptopStatus.DISCONTINUED.value
+            laptop.discontinued_by = HP_RULE
             session.add(laptop)
     session.commit()
 
 
-def hp_discontinued(session: Session, steps: dict, sites: dict) -> dict:
-    """Mark the active HP laptops whose SKUs are all gone from HP's store this run.
-    {} when the HP scrape did not run or failed."""
-    scrape = (steps.get("scrape") or {}).get("hp")
-    if not scrape or "error" in scrape or "www.hp.com" not in sites.get("hp", []):
-        return {}
+def mark_reactivated(session: Session, back: list[dict]) -> None:
+    """Back into the go-live check, not straight to active: inactive and held, so the check
+    decides (price, benchmarks) in this run or the next. Only a laptop the rule discontinued."""
+    from uuid import UUID
+    from app.laptops.laptop_models import Laptop, LaptopStatus
+    for entry in back:
+        laptop = session.get(Laptop, UUID(entry["laptop_id"]))
+        if laptop is not None and laptop.status == LaptopStatus.DISCONTINUED.value and laptop.discontinued_by == HP_RULE:
+            laptop.status = LaptopStatus.INACTIVE.value
+            laptop.go_live_held = True
+            laptop.go_live_failures = None
+            laptop.discontinued_by = None
+            session.add(laptop)
+    session.commit()
+
+
+def hp_status_changes(session: Session, scrape: dict) -> dict:
+    """The HP rule on one scrape: discontinue active laptops whose SKUs are all gone, send
+    back the ones the rule discontinued that have a SKU on sale again. Never touches a
+    laptop discontinued by hand."""
     changed, kept = discontinued_laptops(hp_active_laptops(session), hp_gone_skus(scrape))
+    back = reactivated_laptops(hp_discontinued_by_rule(session), hp_live_skus(scrape))
     mark_discontinued(session, changed)
-    return {"changed": changed, "kept": kept}
+    mark_reactivated(session, back)
+    return {"discontinued": changed, "kept": kept, "reactivated": back}
+
+
+def step_hp_status(run: Run) -> dict:
+    """After the scrape and before processing, so a re-activated laptop meets this run's go-live
+    check. {} when the HP scrape did not run or failed."""
+    scrape = (run.results.get("scrape") or {}).get("hp")
+    if not scrape or "error" in scrape or "www.hp.com" not in run.settings.sites().get("hp", []):
+        return {}
+    return hp_status_changes(run.session, scrape)
 
 
 def step_pick_scores(run: Run, generate: Optional[Callable[[Session], dict]] = None) -> dict:
@@ -394,6 +449,7 @@ def step_pick_scores(run: Run, generate: Optional[Callable[[Session], dict]] = N
 STEPS: tuple[tuple[str, Callable[[Run], dict]], ...] = (
     ("crawl", step_crawl),
     ("scrape", step_scrape),
+    ("hp_status", step_hp_status),
     ("process", step_process),
     ("guides", step_guides),
     ("passmark", step_passmark),
@@ -458,7 +514,6 @@ def apply(engine, settings: PipelineSettings, scheduled: bool) -> dict:
                 result = run_steps(Run(session, settings, started_at), steps, on_step=lambda name: progress.advance(item=name))
                 result["went_live"] = went_live(result["steps"])
                 result["price_changes"] = price_changes(session, started_at)
-                result["hp_discontinued"] = hp_discontinued(session, result["steps"], settings.sites())
                 result["skus_gone"] = skus_gone(session, result["steps"], settings.sites(), datetime.now(timezone.utc))
                 session.commit()
         except Exception as e:

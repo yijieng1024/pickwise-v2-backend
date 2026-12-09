@@ -292,6 +292,7 @@ def update_laptop(
     if "status" in update_data and update_data["status"] != db_laptop.status:
         db_laptop.go_live_held = False
         db_laptop.go_live_failures = None
+        db_laptop.discontinued_by = None  # a hand decision: no run undoes it
 
     for key, value in update_data.items():
         setattr(db_laptop, key, value)
