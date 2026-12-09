@@ -147,6 +147,9 @@ class BulkScrapeReport:
     #: The SKU of every variant fetched, stored or kept unchanged (the weekly email's
     #: "SKUs no longer on their page").
     skus_seen: List[str] = field(default_factory=list)
+    #: Of those, the SKUs of HP pages marked schema.org/Discontinued (the weekly run's check).
+    #: Not stored on the raw row: a new key there would make every page "changed".
+    discontinued_skus: List[str] = field(default_factory=list)
     #: Laptops whose "Last checked" an unchanged page moved: it showed their stored price.
     prices_confirmed: int = 0
 
@@ -400,6 +403,8 @@ async def _process_target(
         fetched_sku = raw_sku(raw_laptop.raw_specs_dump)
         if fetched_sku:
             report.skus_seen.append(fetched_sku)
+            if variant.get("discontinued"):
+                report.discontinued_skus.append(fetched_sku)
         # A re-scraped page replaces its raw row (source_url is unique), as an Apple specs page does.
         stored = rescrapable(brand_name, url) and session.exec(
             select(RawScrapLaptop).where(RawScrapLaptop.source_url == source_url)

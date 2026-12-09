@@ -153,6 +153,14 @@ def build_summary(result: dict, threshold_percent: int, admin_url: str = "") -> 
         sections.append((title, [f"{len(working)} page{'s' if len(working) != 1 else ''}"] + working))
         folded.add(title)
 
+    hp_gone = result.get("hp_discontinued") or {}
+    sections.append(("Marked discontinued: every HP SKU is off the store", [
+        f"{_laptop(l)} ({', '.join(l['skus'])})" for l in hp_gone.get("changed") or []] or ["None."]))
+    if hp_gone.get("kept"):
+        sections.append(("Kept active: some HP SKUs are off the store, others still on sale", [
+            f"{_laptop(l)}: gone {', '.join(l['discontinued_skus'])}; all {', '.join(l['skus'])}"
+            for l in hp_gone["kept"]]))
+
     sections.append(("SKUs no longer on their page", [
         f"{_laptop(g)} ({', '.join(g['skus'])}): "
         + (f"last seen {g['last_seen'][:10]}" if g.get("last_seen") else "not seen since tracking started")

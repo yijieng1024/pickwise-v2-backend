@@ -108,6 +108,9 @@ def parse_hp_product(html: str) -> dict:
         "specs": specs,
         "image_urls": _parse_hp_images(doc),
         "source_url_suffix": "",
+        # HP's own marker (schema.org availability) on a product it no longer sells; the
+        # listing leaves these out, the page still loads.
+        "discontinued": 'itemprop="availability" content="https://schema.org/Discontinued"' in html,
     }
 
 
@@ -149,6 +152,7 @@ async def scrape_hp_laptop_specs(url: str, brand_id) -> list[dict]:
             "image_urls": raw.get("image_urls", []),
             "raw_specs": raw_specs,
             "source_url_suffix": raw.get("source_url_suffix", ""),
+            "discontinued": raw.get("discontinued", False),
         })
 
     return results
