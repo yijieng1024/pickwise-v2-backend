@@ -468,6 +468,9 @@ class LaptopSku(SQLModel, table=True):
     colour: Optional[str] = None
     # The price this SKU's page showed when it was last processed. Null: none was read.
     price_rm: Optional[float] = None
+    # When a scrape first found this SKU off the store (HP: the page says Discontinued or
+    # redirects to the listing); null while it is on sale. The laptop's price ignores it.
+    gone_at: Optional[datetime] = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),

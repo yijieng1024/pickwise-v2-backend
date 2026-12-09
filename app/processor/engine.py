@@ -19,6 +19,7 @@ from app.logger import get_logger
 from app.laptops.family_service import resolve_family_id
 from app.laptops.go_live import run_go_live_check
 from app.laptops.laptop_models import Laptop, LaptopPriceHistory, LaptopSku, LaptopStatus, PriceSource
+from app.laptops.sku_price import rule_price
 from app.laptops.sku_match import MODEL_CODE_RE as _MODEL_CODE_RE, model_code, names_code, page_colour, page_specs, same_machines
 from app.laptops.price_guide import sku_key
 from app.laptops.laptop_category_model import LaptopCategory
@@ -476,16 +477,15 @@ def _laptop_by_sku(session: Session, sku: str) -> Optional[Laptop]:
 
 def _lowest_sku_price(session: Session, laptop: Laptop, sku: str, price: float) -> tuple[float, Optional[dict]]:
     """
-    The price *laptop* keeps when its SKU *sku* shows *price* (decision 16): the lowest
-    its SKUs show, and the difference to report when they do not all show the same.
-    A SKU with no price read is left out.
+    The price *laptop* keeps when its SKU *sku* shows *price* (decision 16, changed
+    2026-12-09): the lowest among its SKUs still on sale, and the difference to report when
+    they do not all show the same. A SKU with no price read, or one that is gone, is left
+    out; when none is left the laptop keeps its price.
     """
-    others = {
-        row.sku: row.price_rm
-        for row in session.exec(select(LaptopSku).where(LaptopSku.laptop_id == laptop.id)).all()
-        if row.sku.upper() != sku.upper() and row.price_rm
-    }
-    lowest = min([price, *others.values()])
+    rows = session.exec(select(LaptopSku).where(LaptopSku.laptop_id == laptop.id)).all()
+    own = next((r for r in rows if r.sku.upper() == sku.upper()), None)
+    others = {r.sku: r.price_rm for r in rows if r.sku.upper() != sku.upper() and r.price_rm and not r.gone_at}
+    lowest = rule_price(laptop.price_rm or price, [(price, bool(own and own.gone_at)), *((p, False) for p in others.values())])
     if all(other == price for other in others.values()):
         return lowest, None
     return lowest, {"laptop_id": str(laptop.id), "model_code": laptop.model_code, "sku": sku,

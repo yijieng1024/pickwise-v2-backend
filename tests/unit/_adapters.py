@@ -847,3 +847,8 @@ from app.scraper import fetch as scraper_fetch  # noqa: E402,F401
 
 # The Malaysian day for "today" counts (agent monitoring /stats) - app/common/local_time.py
 from app.common.local_time import local_day_utc_naive  # noqa: E402,F401
+
+
+# A laptop's price from its SKUs on sale (2026-12-09) - app/laptops/sku_price.py, processor/engine.py
+from app.laptops import sku_price  # noqa: E402,F401
+from app.processor.engine import _lowest_sku_price  # noqa: E402,F401

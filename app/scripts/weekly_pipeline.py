@@ -418,10 +418,65 @@ def mark_reactivated(session: Session, back: list[dict]) -> None:
     session.commit()
 
 
+def stamp_sku_gone(session: Session, scrape: dict, now: datetime) -> dict:
+    """laptop_skus.gone_at from this scrape: set (once) on a SKU found gone, cleared on one
+    on sale again. The SKU-price rule reads it. A SKU this scrape did not fetch is left as it is."""
+    from app.laptops.laptop_models import LaptopSku
+    from app.laptops.price_guide import sku_key
+    gone, live = hp_gone_skus(scrape), hp_live_skus(scrape)
+    went, back = [], []
+    for row in session.exec(select(LaptopSku)).all():
+        key = sku_key(row.sku)
+        if key in gone and row.gone_at is None:
+            row.gone_at = now
+            went.append(row.sku)
+        elif key in live and key not in gone and row.gone_at is not None:
+            row.gone_at = None
+            back.append(row.sku)
+        else:
+            continue
+        session.add(row)
+    session.commit()
+    return {"gone": went, "back_on_sale": back}
+
+
+def sku_price_changes(session: Session, apply: bool, gone: frozenset = frozenset()) -> list[dict]:
+    """Active HP laptops whose price is not the lowest of their SKUs still on sale (rule_price),
+    old and new. With *apply*, writes the new price and a price-history row (source page), like
+    any other price change; *gone* adds SKUs (sku_key form) to treat as gone, for a dry run that
+    has not stamped them."""
+    from app.laptops.brand_model import LaptopBrand
+    from app.laptops.laptop_models import Laptop, LaptopPriceHistory, LaptopSku, LaptopStatus, PriceSource
+    from app.laptops.price_guide import sku_key
+    from app.laptops.sku_price import rule_price
+    skus: dict = collections.defaultdict(list)
+    for row in session.exec(select(LaptopSku)).all():
+        skus[row.laptop_id].append((row.price_rm, bool(row.gone_at) or sku_key(row.sku) in gone))
+    changes = []
+    for l in session.exec(
+        select(Laptop).join(LaptopBrand, LaptopBrand.id == Laptop.brand_id)
+        .where(func.lower(LaptopBrand.name) == "hp", Laptop.status == LaptopStatus.ACTIVE.value)
+        .order_by(Laptop.model_code)
+    ).all():
+        new = rule_price(l.price_rm, skus.get(l.id, []))
+        if new and new != l.price_rm:
+            changes.append({"laptop_id": str(l.id), "model_code": l.model_code, "product_name": l.product_name,
+                            "old_price": l.price_rm, "new_price": new, "source": PriceSource.PAGE.value})
+            if apply:
+                l.price_rm = new
+                session.add(l)
+                session.add(LaptopPriceHistory(laptop_id=l.id, price_rm=new, source=PriceSource.PAGE.value))
+    if apply:
+        session.commit()
+    return changes
+
+
 def hp_status_changes(session: Session, scrape: dict) -> dict:
     """The HP rule on one scrape: discontinue active laptops whose SKUs are all gone, send
     back the ones the rule discontinued that have a SKU on sale again. Never touches a
     laptop discontinued by hand."""
+    stamp_sku_gone(session, scrape, datetime.now(timezone.utc))
+    sku_price_changes(session, apply=True)  # history rows carry them into the email's price changes
     changed, kept = discontinued_laptops(hp_active_laptops(session), hp_gone_skus(scrape))
     back = reactivated_laptops(hp_discontinued_by_rule(session), hp_live_skus(scrape))
     mark_discontinued(session, changed)
