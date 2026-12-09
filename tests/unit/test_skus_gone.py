@@ -38,6 +38,5 @@ def test_the_email_section():
         {**_laptop("L1", ["G614P-WRV068W"]), "last_seen": LAST.isoformat()},
         {**_laptop("L2", ["G614P-HRV057W"]), "last_seen": None}]}
     s = {b.split("\n")[0]: b.split("\n")[1:] for b in summary.build_summary(result, 30)[1].split("\n\n")}
-    assert s["SKUs no longer on their page"] == [
-        "- code-L1 ROG L1 (G614P-WRV068W): last seen 2026-11-15",
-        "- code-L2 ROG L2 (G614P-HRV057W): not seen since tracking started"]
+    assert "- SKUs never seen on their page: 1 (total)" in s["Page health"]
+    assert "- SKUs no longer on their page: 1 (total)" in s["Page health"]

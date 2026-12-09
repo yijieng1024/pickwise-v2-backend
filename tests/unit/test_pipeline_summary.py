@@ -68,68 +68,92 @@ def _sections(text: str) -> dict:
 
 
 def test_each_section_of_a_completed_run():
-    subject, text, html = summary.build_summary(_completed(), threshold_percent=30)
+    subject, text, html = summary.build_summary(_completed(), threshold_percent=30, job_id="9004000e-1111")
     s = _sections(text)
-    assert s["Outcome"] == ["- Completed."]
-    assert "- Crawl asus: 40 pages found, 2 new" in s["Steps"]
-    assert "- Crawl hp: failed, TimeoutError: crawl" in s["Steps"]
-    assert "- Process: 3 raw rows, 2 new laptops, 1 updated, 0 SKUs attached" in s["Steps"]
-    assert "- Go-live check: 3 held laptops checked, 1 went live" in s["Steps"]
-    assert "- Pick Score: 370 laptops scored" in s["Steps"]
-    assert s["Went live"] == ["- G614JV ROG Strix G16"]
-    assert s["Held back"] == ["- FX608JM TUF A16: failed price, gpu_benchmark"]
-    assert s["SKUs of one laptop at different prices"] == ["- G614JV ROG Strix G16: keeps RM5,999; G614JV-N3 RM6,299"]
-    assert s["Pages likely gone: not found by the crawl, and the fetch failed"] == [
-        "- https://rog.asus.com/x/ (HTTP 404 from x). From it: G814 ROG Strix G18, active",
-        "- https://www.asus.com/gone/ (Redirected to https://www.asus.com/my/). From it: no catalog laptop traced to this page",
-        "- https://www.asus.com/checked/ (Redirected to https://www.asus.com/my/laptops/for-home/vivobook/). "
-        "From it: no catalog laptop traced to this page"]
-    assert s["Not seen by the crawl, but the page still works"] == ["- 1 page", "- https://www.asus.com/still/"]
-    assert s["Other pages that failed"] == ["- rog: https://www.asus.com/layout/: No spec rows found on the page",
-                                            "- rog: https://rog.asus.com/y/: TimeoutError",
-                                            "- asus: https://www.asus.com/slow/: TimeoutError"]
-    assert s["Pages that gave no price (the old price was kept)"] == ["- G834-A", "- GU605-B"]
-    assert s["Pages matching more than one laptop: nothing written, decide which"] == [
-        "- https://www.hp.com/p.html (E15ZYPA, HP 14 14-em0298AU Silver) fits: hp-a HP 14, active; hp-b HP 14, inactive"]
-    # Only laptops this run inserted: L7 has no family too, but is not new.
-    assert s["New laptops with no family"] == ["- FX608JM TUF A16"]
-    assert len(s["Price changes"]) == 2
-    assert "<h3>Went live</h3>" in html and "G614JV ROG Strix G16" in html
+    assert s["Weekly pipeline report"][0].endswith("- Completed")
+    assert "Went live: 1\nHeld back: 1\nPrice changes: 2\nPrices to confirm: 5" in text
+    assert text.index("Needs you") < text.index("Held back (1)") < text.index("Price changes (2)") \
+        < text.index("Status changes") < text.index("Page health") < text.index("Run steps")
+    assert s["Held back (1)"] == ["- TUF A16 · FX608JM: price, GPU benchmark"]
+    assert s["Price changes (2)"] == ["- Zenbook 14 · UX3405: RM5,000 -> RM3,500 (down 1,500)",
+                                      "- ExpertBook · B9406: RM10,000 -> RM10,500 (up 500)"]
+    assert s["Status changes"] == ["- None this run."]
+    assert "- Crawl: ASUS 40 pages (2 new) · HP failed: TimeoutError: crawl" in s["Run steps"]
+    assert "- Process: 3 rows · 2 new · 1 updated" in s["Run steps"]
+    assert "- Pick Score: 370 laptops scored" in s["Run steps"]
+    assert text.endswith("Sent by the PickWise weekly pipeline - job 9004000e")
+    assert "<!DOCTYPE html>" in html and "Weekly pipeline report" in html and "#042e61" in html
+
+
+def test_headline_is_generated_from_the_data():
+    r = _completed()
+    r["steps"]["go_live"]["held"] = [{"laptop_id": str(i), "failed": ["price"]} for i in range(3)] + \
+                                    [{"laptop_id": "g", "failed": ["gpu_benchmark"]}]
+    r["went_live"] = []
+    _, text, _ = summary.build_summary(r, 30)
+    assert "No laptops went live this week. 3 of the 4 held laptops are waiting for a price." in text
+    assert "Confirming the price guides should clear most of them" in text
 
 
 def test_the_guide_section_shows_what_needs_a_person():
     _, text, html = summary.build_summary(_completed(), 30, admin_url="https://pw.test")
-    assert _sections(text)["Product guides: these need a person"] == [
-        "- rog: 5 prices awaiting your confirmation, 11 differ from the guide. https://pw.test/admin/price-guides"]
-    assert '<a href="https://pw.test/admin/price-guides">' in html
+    needs = _sections(text)["Needs you"]
+    assert "- ROG guide: 5 to confirm, 11 differ" in needs
+    assert "- Business guide: failed" in needs
+    assert "- Page matching 2 laptops: HP 14 14-em0298AU Silver" in needs
+    assert "Open price guides: https://pw.test/admin/price-guides" in needs
+    assert '<a href="https://pw.test/admin/price-guides"' in html
 
 
-def test_the_still_working_pages_are_folded_in_html():
-    _, _, html = summary.build_summary(_completed(), 30)
-    assert '<details><summary>1 page</summary><ul><li><a href="https://www.asus.com/still/">https://www.asus.com/still/</a></li></ul></details>' in html
+def test_links_default_to_production_and_never_localhost(monkeypatch):
+    monkeypatch.delenv("PICKWISE_SITE_URL", raising=False)
+    _, text, html = summary.build_summary(_completed(), 30)
+    assert "https://pickwise.ngyijie.com/admin/price-guides" in text and "localhost" not in html
+    monkeypatch.setenv("PICKWISE_SITE_URL", "https://staging.example/")
+    assert "https://staging.example/admin/price-guides" in summary.build_summary(_completed(), 30)[1]
 
 
-def test_price_changes_at_or_above_the_threshold_are_flagged_at_the_top():
-    subject, text, _ = summary.build_summary(_completed(), threshold_percent=30)
-    titles = [block.split("\n")[0] for block in text.split("\n\n")]
-    assert titles[1] == "Price changes of 30% or more"
-    s = _sections(text)
-    assert s["Price changes of 30% or more"] == ["- UX3405 Zenbook 14: RM5,000 to RM3,500 (30%, page)"]
-    assert s["Price changes"][0].startswith("- [!] UX3405")
-    assert not s["Price changes"][1].startswith("- [!]")
-    assert subject == "PickWise weekly run completed, 1 price jump"
+def test_page_health_counts_are_labelled_this_run_or_total():
+    _, text, _ = summary.build_summary(_completed(), 30)
+    health = _sections(text)["Page health"]
+    assert "- Pages gone (404 or redirected): 3 (total · ASUS 3)" in health
+    assert "- HP marked discontinued, page still opens: 1 (total)" in health
+    assert "- Other failed pages: 3 (this run)" in health
+    assert "- Pages with no price (old price kept): 2 (this run)" in health
+    assert "Not seen by the crawl" not in text and "https://" not in "\n".join(health)
 
 
-def test_a_higher_threshold_flags_nothing():
-    subject, text, _ = summary.build_summary(_completed(), threshold_percent=31)
-    assert "Price changes of" not in text and "[!]" not in text
-    assert subject == "PickWise weekly run completed"
+def test_status_changes_hold_both_directions_and_the_kept_count():
+    r = _completed()
+    r["steps"]["hp_status"] = {"discontinued": [{**LAPTOP, "skus": ["A"]}],
+                               "reactivated": [{"model_code": "B", "product_name": "HP 15", "skus": ["B1"]}],
+                               "kept": [{**LAPTOP, "skus": ["A", "B"], "discontinued_skus": ["A"]}]}
+    _, text, html = summary.build_summary(r, 30)
+    assert _sections(text)["Status changes"] == [
+        "- Discontinued: ROG Strix G16 · G614JV", "- Re-activated: HP 15 · B",
+        "- Kept active, some SKUs still on sale: 1"]
+    assert "Re-activated" in html and "Marked discontinued" not in html
+
+
+def test_html_is_email_safe_and_says_pick_score_in_two_words():
+    _, text, html = summary.build_summary(_completed(), 30)
+    for banned in ("<script", "<svg", "<link", "stylesheet", "PickScore"):
+        assert banned not in html and banned not in text
+    assert "max-width:640px" in html and "Pick Score" in html
+    assert "▲" in html and "#b42318" in html and "#1f8f5a" in html
+
+
+def test_a_failed_run_shows_the_failed_pill():
+    r = {"steps": {}, "stopped_at": "scrape", "error": "boom", "not_run": ["process"]}
+    subject, text, html = summary.build_summary(r, 30)
+    assert subject == "PickWise weekly run stopped" and ">Failed<" in html
+    assert "The run stopped at scrape: boom." in text
 
 
 def test_a_skipped_run_says_why():
     subject, text, _ = summary.build_summary({"skipped": "another scrape or processing job is active (job J1)"}, 30)
-    assert _sections(text)["Outcome"] == ["- Skipped: another scrape or processing job is active (job J1)."]
-    assert "Steps" not in _sections(text)
+    assert "This run was skipped: another scrape or processing job is active (job J1)." in text
+    assert "Run steps" not in text
     assert subject == "PickWise weekly run skipped"
 
 
@@ -137,14 +161,16 @@ def test_a_stopped_run_names_the_step_its_error_and_what_did_not_run():
     result = {"steps": {"crawl": {}}, "stopped_at": "scrape", "error": "OperationalError: gone",
               "not_run": ["process", "guides"], "went_live": [], "price_changes": []}
     subject, text, _ = summary.build_summary(result, 30)
-    assert _sections(text)["Outcome"] == ["- Stopped at scrape: OperationalError: gone. Not run: process, guides."]
+    assert "The run stopped at scrape: OperationalError: gone." in text
+    assert "Steps after it did not run: process, guides." in text
     assert subject == "PickWise weekly run stopped"
 
 
 def test_html_escapes_what_the_pages_said():
     result = {**_completed(), "went_live": [{"laptop_id": "L", "model_code": "<b>", "product_name": "x&y"}]}
+    result["steps"]["go_live"]["held"] = [{"laptop_id": "L", "model_code": "<b>", "product_name": "x&y", "failed": ["price"]}]
     _, _, html = summary.build_summary(result, 30)
-    assert "&lt;b&gt; x&amp;y" in html and "<b>" not in html
+    assert "x&amp;y · &lt;b&gt;" in html and "x&y" not in html
 
 
 def test_no_report_email_sends_nothing_and_says_so(monkeypatch):

@@ -24,4 +24,4 @@ def test_the_email_lists_spec_text_to_check():
     result = {"steps": {"process": {"spec_text_to_check": [
         {"product_name": "ROG Strix G16", "field": "processor_model", "value": "AMD Ryzen⁴ 9 8940HX"}]}}}
     _, text, _ = pipeline_summary.build_summary(result, 30)
-    assert "Spec text to check\n- ROG Strix G16: processor_model 'AMD Ryzen⁴ 9 8940HX'" in text
+    assert "Needs you\n- Spec text to check: 1" in text

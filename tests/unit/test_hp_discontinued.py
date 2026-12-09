@@ -87,4 +87,4 @@ def test_summary_status_changes_list_both():
         "kept": [{**_laptop("aero", "DP7W3PA", "D4QK8PA"), "discontinued_skus": ["DP7W3PA"]}]}}}
     _, text, _ = build_summary(result, 10)
     assert "Status changes" in text and "Discontinued: om3" in text and "Re-activated: back" in text
-    assert "Kept active" in text and "gone DP7W3PA" in text
+    assert "Kept active, some SKUs still on sale: 1" in text
