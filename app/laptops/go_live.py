@@ -20,6 +20,11 @@ _REQUIRED = (
 )
 
 
+def is_chromebook(laptop) -> bool:
+    """Chromebooks are not shown at all (Jack, 2026-12-10), so none goes live by itself."""
+    return any("chrome" in (getattr(laptop, f, None) or "").lower() for f in ("product_name", "model_code", "os"))
+
+
 def failed_conditions(laptop, same_code_others: int, cpu_benchmarks, gpu_benchmarks) -> list[str]:
     """
     The go-live conditions *laptop* fails; empty means it may go live. Pure: it reads
@@ -28,7 +33,7 @@ def failed_conditions(laptop, same_code_others: int, cpu_benchmarks, gpu_benchma
     *same_code_others* is how many other laptops have its model_code, in any status.
     A null family_id is not a condition: it does not block, the caller reports it.
     """
-    failed = []
+    failed = ["chromebook"] if is_chromebook(laptop) else []
     if not (laptop.price_rm or 0) > 0:
         failed.append("price")
     for name, field in _REQUIRED:

@@ -42,6 +42,15 @@ def test_each_condition_fails_on_its_own(over, failed):
     assert failed_conditions(_laptop(**over), 0, CPU, GPU) == failed
 
 
+@pytest.mark.parametrize("over", [
+    {"product_name": "Acer Chromebook Plus 514"},
+    {"model_code": "asus-chromebook-cx34"},
+    {"product_name": "ASUS CX5403", "os": "ChromeOS"},
+])
+def test_a_chromebook_never_goes_live_by_itself(over):
+    assert failed_conditions(_laptop(**over), 0, CPU, GPU) == ["chromebook"]
+
+
 def test_another_laptop_with_the_same_model_code_fails_it():
     assert failed_conditions(_laptop(), 1, CPU, GPU) == ["duplicate_model_code"]
 

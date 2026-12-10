@@ -232,9 +232,9 @@ def _update_target(session: Session, target: ScrapeTarget, scrape_status: str) -
 
 # Sites whose pages carry the maker's SKU (plan step 11, decision 6): the processor
 # finds the same laptop by it, so a re-scrape updates a row and makes no second one.
-# www.asus.com (TUF included) has no SKU and goes by the LLM's slug: new URLs only,
-# until its first-run dry run is confirmed (Jack, 2026-12-10). Adding it here enables it.
-RESCRAPED_HOSTS = frozenset({"rog.asus.com", "www.hp.com"})
+# www.asus.com (TUF included) has no SKU: only a changed page is processed (NO_SKU_HOSTS),
+# matched by specs. Enabled by Jack, 2026-12-10, after the dry run and the baseline.
+RESCRAPED_HOSTS = frozenset({"rog.asus.com", "www.hp.com", "www.asus.com"})
 # Sites with no SKU, compared by content: a changed page is processed (matched by slug),
 # and a variant is unchanged if any stored row of its page says the same, since a new
 # variant shifts the ?v=N positions. Their page price is never read, so it is not compared.

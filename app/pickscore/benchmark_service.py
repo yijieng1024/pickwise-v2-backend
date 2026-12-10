@@ -236,6 +236,10 @@ _INTEGRATED_GPU_BY_CPU: dict[str, str] = {
     "ryzen 5 7520u": "Radeon 610M",
     "ryzen 3 7320u": "Radeon 610M",
     "ryzen 5 220": "Radeon 740M",
+    # AMD product page (amd.com/en/products/processors/laptop/ryzen/100-series/
+    # amd-ryzen-7-170.html): Graphics Model "AMD Radeon 680M", 12 cores. Generic row
+    # (3902); PassMark also has "Radeon 680M Ryzen 7 170" (3977, 1.9% higher).
+    "ryzen 7 170": "Radeon 680M",
     # Generic row (3142), like ryzen 5 150 above. PassMark also has a
     # CPU-specific "Radeon 660M Ryzen 5 7535HS" row (3087, 1.7% lower).
     "ryzen 5 7535hs": "Radeon 660M",       # AMD product page: Graphics Model "AMD Radeon™ 660M"

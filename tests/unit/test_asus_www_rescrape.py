@@ -19,8 +19,8 @@ def test_an_old_page_price_is_not_a_change():
     assert not bulk_scraper.same_content(_row("M3607KA", "AI 5 330"), _row("M3607HA", "5 220"))
 
 
-def test_the_site_is_not_enabled_before_jack_confirms():
-    assert not bulk_scraper.rescraped_every_run(PAGE)
+def test_the_site_is_rescraped_every_run():
+    assert bulk_scraper.rescraped_every_run(PAGE)
 
 
 def test_a_shifted_variant_is_unchanged_and_a_new_chip_is_new():

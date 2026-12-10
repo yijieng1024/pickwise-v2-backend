@@ -155,6 +155,7 @@ def test_hp_additions(cpu, expected_gpu):
         ("AMD Ryzen AI Max+ 395", "Radeon 8060S"),
         ("Intel Core Ultra 5 325", "Intel Graphics"),
         ("AMD Ryzen 5 220", "Radeon 740M"),
+        ("AMD Ryzen 7 170", "Radeon 680M"),
     ],
 )
 def test_existing_neighbours_unchanged(cpu, expected_gpu):

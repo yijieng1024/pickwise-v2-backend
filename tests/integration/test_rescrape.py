@@ -220,7 +220,6 @@ def test_an_unchanged_page_moves_last_checked_only_when_it_shows_the_stored_pric
 
 def test_a_new_www_variant_is_the_only_one_processed_though_the_others_move(session, monkeypatch):
     """No SKU: positions shift when ASUS adds a variant, and the old page price is not a change."""
-    monkeypatch.setattr(bulk_scraper, "RESCRAPED_HOSTS", bulk_scraper.RESCRAPED_HOSTS | {"www.asus.com"})
     brand = LaptopBrand(name="ASUS")
     session.add(brand)
     session.commit()

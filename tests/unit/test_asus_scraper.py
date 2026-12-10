@@ -120,7 +120,7 @@ def test_series_only_page_is_a_failed_target_in_a_bulk_run(monkeypatch):
     monkeypatch.setattr(bulk_scraper, "LIVE_FETCH_PAUSE_S", 0)
     monkeypatch.setattr(bulk_scraper, "_update_target", lambda s, t, status: setattr(t, "scrape_status", status))
     session = SimpleNamespace(
-        exec=lambda stmt: SimpleNamespace(first=lambda: None),  # not scraped before
+        exec=lambda stmt: SimpleNamespace(first=lambda: None, all=lambda: []),  # not scraped before
         commit=lambda: None,
         add=lambda row: pytest.fail("a failed page must not write a raw row"),
     )
