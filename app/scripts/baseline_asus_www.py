@@ -27,7 +27,7 @@ from sqlalchemy import create_engine, text
 from sqlmodel import Session, select
 
 from app.common.db_target import host_of, write_target
-from app.laptops.price_guide import _NAMED_BASE
+from app.laptops.price_guide import _NAMED_BASE, _letter_fits
 from app.laptops.price_guide_model import PriceGuideKind, PriceGuideRow
 from app.laptops.price_guide_service import latest_guide
 from app.laptops.sku_match import _cpu, _gb, _inch, _ram_gb, _storage, laptop_specs, model_code, page_specs
@@ -83,7 +83,10 @@ def review_row(raw, laptops, guide_rows) -> "dict | None":
         group = "new CPU"
     else:
         group = "same family+CPU"
-    listed = [(g, r) for g, r in guide_rows if family & _family(r.model_code) and _cpu(r.cpu) == specs.cpu]
+    # Guide rows state no GPU: the letter after the SKU's hyphen carries it (FX607V-U is not the FX607VJ).
+    page = SimpleNamespace(model_code=code, product_name=name)
+    listed = [(g, r) for g, r in guide_rows
+              if family & _family(r.model_code) and _cpu(r.cpu) == specs.cpu and _letter_fits(r, page)]
     exact = [(g, r) for g, r in listed if (r.ram_gb, _storage(r.ssd_gb)) == (specs.ram_gb, specs.storage_gb)]
     shown = exact or listed
     return {

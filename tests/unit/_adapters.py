@@ -869,3 +869,8 @@ from app.scripts.rescrape_dry_run import plan_asus  # noqa: E402,F401
 # --------------------------------------------------------------------------
 from app.laptops import pickscore_router as laptop_pickscore_router  # noqa: E402,F401
 from app.rag import router as rag_router  # noqa: E402,F401
+
+
+def asus_www_review_row(raw, laptops, guide_rows):
+    from app.scripts.baseline_asus_www import review_row
+    return review_row(raw, laptops, guide_rows)

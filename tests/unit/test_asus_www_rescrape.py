@@ -1,7 +1,7 @@
 """The www.asus.com re-scrape (no SKU): what counts as changed, and what counts as new."""
 from types import SimpleNamespace
 
-from tests.unit._adapters import bulk_scraper, plan_asus
+from tests.unit._adapters import asus_www_review_row, bulk_scraper, plan_asus
 
 PAGE = "https://www.asus.com/my/laptops/for-home/vivobook/asus-vivobook-s16-m3607/"
 
@@ -35,3 +35,16 @@ def test_a_shifted_variant_is_unchanged_and_a_new_chip_is_new():
 
     assert (new["llm"], new["new"]) == (True, True)
     assert (old["llm"], old["new"], old["laptops"]) == (False, False, [laptop])
+
+
+def test_the_review_list_does_not_offer_a_guide_row_of_another_gpu():
+    """FX607VJ (RTX 3050) was listed as in the guide on the FX607VU's (RTX 4050) rows."""
+    raw = _row("FX607VJ", "AI 5 330")
+    raw.brand_id, raw.source_url, raw.id = 1, PAGE, 1
+
+    def listed(sku):
+        guide = SimpleNamespace(model_code="FX607V", sku=sku, cpu="AMD Ryzen AI 5 330", ram_gb=16, ssd_gb=512,
+                                price_rm=5000.0, page=1)
+        return asus_www_review_row(raw, [], [("rog", guide)])["in_q4_guide"]
+
+    assert (listed("FX607V-URL009W"), listed("FX607V-JRTU318WS")) == ("no", "yes")
