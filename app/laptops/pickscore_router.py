@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -11,7 +11,7 @@ from app.benchmark.model import latest_refreshes
 from app.common.job_model import JobAccepted
 from app.common.job_service import job_accepted, run_job
 from app.database import get_session
-from app.laptops.laptop_models import Laptop, LaptopStatus
+from app.laptops.laptop_models import Laptop, LaptopStatus, PriceSource
 from app.laptops.brand_model import LaptopBrand
 from app.laptops.pickscore_adapter import laptop_to_scorable, get_scoring_data
 from app.laptops.pickscore_general import (
@@ -130,6 +130,13 @@ class RankedLaptopPickScore(BaseModel):
     # contain unscored entries. If that ever changes, this is the line to move.
     score: int
     flags: Dict[str, Any]
+    # Where price_rm came from, so the frontend can label an estimate.
+    price_source: Optional[str] = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def price_is_estimated(self) -> bool:
+        return self.price_source == PriceSource.ESTIMATED.value
 
 
 class UseCaseRankingResponse(BaseModel):
@@ -162,6 +169,7 @@ def get_use_case_ranking(
                 product_name=laptop.product_name,
                 brand_name=brand_name,
                 price_rm=laptop.price_rm,
+                price_source=laptop.price_source,
                 image_urls=laptop.image_urls or [],
                 score=score_row.score,
                 flags=score_row.flags,

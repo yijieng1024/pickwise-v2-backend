@@ -863,3 +863,9 @@ from app.laptops import estimated_price, price_guide_service  # noqa: E402,F401
 import app.all_models  # noqa: E402,F401
 from app.laptops.price_guide_model import PriceGuide  # noqa: E402,F401
 from app.scripts.rescrape_dry_run import plan_asus  # noqa: E402,F401
+
+# --------------------------------------------------------------------------
+# The "Estimated" label on the ranking and the chat card (2026-12-10)
+# --------------------------------------------------------------------------
+from app.laptops import pickscore_router as laptop_pickscore_router  # noqa: E402,F401
+from app.rag import router as rag_router  # noqa: E402,F401

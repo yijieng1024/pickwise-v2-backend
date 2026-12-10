@@ -6,14 +6,14 @@ from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 from sqlmodel import select
 
 from app.agent.monitoring_service import MonitoringCallbackHandler, log_agent_run
 from app.rag import service
 from app.rag.models import Conversation, ConversationLaptop, Message, MessageRole
 from app.database import session_scope
-from app.laptops.laptop_models import Laptop, LaptopStatus
+from app.laptops.laptop_models import Laptop, LaptopStatus, PriceSource
 from app.logger import get_logger
 from app.users.auth import get_current_user_detached
 from app.users.models import User
@@ -43,6 +43,13 @@ class AgentLaptopCard(BaseModel):
     # row here rather than added to the search tool's payload, so image URLs
     # never enter the LLM context.
     image_url: Optional[str] = None
+    # Where price_rm came from, so the frontend can label an estimate.
+    price_source: Optional[str] = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def price_is_estimated(self) -> bool:
+        return self.price_source == PriceSource.ESTIMATED.value
 
 
 class AgentChatResponse(BaseModel):
@@ -147,6 +154,7 @@ def _persist_assistant_turn(
                     laptop_id=r["laptop_id"],
                     product_name=r["product_name"],
                     price_rm=r.get("price_rm"),
+                    price_source=laptop.price_source if laptop else None,
                     pick_score=r.get("pick_score"),
                     similarity_score=r.get("similarity_score"),
                     image_url=laptop.image_urls[0] if laptop and laptop.image_urls else None,
@@ -169,6 +177,7 @@ def _persist_assistant_turn(
             laptop_id=cl.laptop_id,
             product_name=laptop.product_name,
             price_rm=laptop.price_rm,
+            price_source=laptop.price_source,
             pick_score=cl.pick_score,
             similarity_score=cl.similarity_score,
             image_url=laptop.image_urls[0] if laptop.image_urls else None,

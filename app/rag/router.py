@@ -93,6 +93,7 @@ def get_conversation_laptops(
         laptop_id=cl.laptop_id,
         product_name=laptop.product_name,
         price_rm=laptop.price_rm,
+        price_source=laptop.price_source,
         pick_score=cl.pick_score,
         similarity_score=cl.similarity_score,
         image_url=laptop.image_urls[0] if laptop.image_urls else None,
