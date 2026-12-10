@@ -48,7 +48,7 @@ from app.laptops.price_guide import sku_key
 from app.laptops.sku_match import laptop_specs, model_code, names_code, page_specs, same_machines
 from app.processor.engine import raw_sku
 from app.scraper.asus_scraper import scrape_asus_laptop_specs
-from app.scraper.bulk_scraper import LIVE_FETCH_PAUSE_S, RESCRAPED_HOSTS, same_content, rescraped_every_run, unchanged
+from app.scraper.bulk_scraper import LIVE_FETCH_PAUSE_S, NO_SKU_HOSTS, RESCRAPED_HOSTS, same_content, rescraped_every_run, unchanged
 from app.scraper.hp_scraper import scrape_hp_laptop_specs
 from app.scraper.models import RawScrapLaptop, ScrapeTarget
 
@@ -287,10 +287,15 @@ async def fetch(targets: list[Any], stored: dict[str, Any]) -> tuple[list[Any], 
                                     raw_prices=result.get("raw_prices_list", []),
                                     raw_specs_dump={"scraped_features": result.get("raw_specs", [])})
             old = stored.get(source_url)
+            if host in NO_SKU_HOSTS:  # as the scrape compares: any stored row of the page
+                same = any(same_content(r, fresh) for url, r in stored.items() if url.split("?v=")[0] == target.url)
+                old, state = None, "unchanged" if same else "new"
+            else:
+                state = "new" if old is None else "unchanged" if unchanged(old, fresh) else "changed"
             variants.append(SimpleNamespace(
                 source_url=source_url, brand_id=target.brand_id, name=fresh.raw_product_name,
                 sku=raw_sku(fresh.raw_specs_dump), features=fresh.raw_specs_dump["scraped_features"],
-                stored="new" if old is None else "unchanged" if unchanged(old, fresh) else "changed",
+                stored=state,
             ))
     return variants, failures
 

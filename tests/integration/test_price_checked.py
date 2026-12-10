@@ -83,7 +83,7 @@ def test_processor_update_bumps_on_a_confirmed_price_even_if_unchanged(session, 
 def test_processor_insert_sets_the_date_only_when_priced(session, brand, monkeypatch):
     """Insert branch."""
     priced = make_laptop(brand.id, model_code="checked-new-priced", price_rm=4999.0)
-    unpriced = make_laptop(brand.id, model_code="checked-new-unpriced", price_rm=0.0)
+    unpriced = make_laptop(brand.id, model_code="checked-new-unpriced", price_rm=0.0, ssd_gb=1024)
 
     _run_processor(session, monkeypatch, brand, [(priced, 4999.0), (unpriced, 0.0)])
 

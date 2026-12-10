@@ -41,7 +41,7 @@ def test_writes_lists_each_laptop_a_raw_row_wrote(session, brand, monkeypatch):
     session.add_all([repriced, same, raw])
     session.commit()
     _stub(monkeypatch, _variant(repriced, price_rm=5499.0), _variant(same),
-          _variant(same, model_code="writes-new", price_rm=3000.0))
+          _variant(same, model_code="writes-new", price_rm=3000.0, ssd_gb=1024))
 
     result = processor.process_raw_laptop_data(str(raw.id), session)
 

@@ -1,5 +1,6 @@
 """
-Which existing laptop a scraped page is another SKU of (plan step 11, decision 15).
+Which existing laptop a scraped page is another SKU of (plan step 11, decision 15), and,
+at the end, which one a page with no SKU is before a new laptop is inserted.
 
 One machine is sold under several SKUs: HP has a page and a part number per colour, and
 ROG renames a SKU and keeps the specs. When a page's SKU is on no laptop, the processor
@@ -15,6 +16,8 @@ exactly as a real run does.
 """
 import re
 from typing import Any, Iterable, NamedTuple, Optional
+
+from app.laptops.price_guide import _NAMED_BASE
 
 # Where each scraper puts a spec in a raw row's `scraped_features`: ROG first, then HP.
 # Compared as _key() spells them: HP's ZBook pages write "Memory: / Memory" and
@@ -170,3 +173,75 @@ def same_machines(page_name: str, specs: Specs, laptops: Iterable[Any]) -> list:
         if len(fits) > 1:
             fits = [l for l in fits if keep(l)] or fits
     return fits
+
+
+# ---------------------------------------------------------------------------
+# Pages with no SKU (www.asus.com, Acer), before a laptop is inserted
+# ---------------------------------------------------------------------------
+
+_DISCRETE_GPU = re.compile(r"\b(?:rtx|gtx|rx|mx|quadro)\b|blackwell")
+_GPU_IN_NAME = re.compile(r"\bARC\s+[A-Z]\d{3}\b")  # "Arc B390" is not a model code
+_BRAND_WORD = re.compile(r"^(?:asus|acer|hp)\s+")
+
+
+def _config(item: Any) -> tuple:
+    """CPU, GPU, RAM, storage and screen of a laptop or an extracted variant; None for one
+    it does not state. Every integrated GPU reads as one, since the CPU decides which and
+    sources name it differently ("AMD Radeon Graphics", "AMD Radeon 740M")."""
+    specs = laptop_specs(item)
+    gpu = specs.gpu if not specs.gpu or _DISCRETE_GPU.search(specs.gpu) else "integrated"
+    return tuple(value or None for value in specs._replace(gpu=gpu))
+
+
+def _named_codes(name: str) -> set:
+    return set(_NAMED_BASE.findall(_GPU_IN_NAME.sub("", (name or "").upper())))
+
+
+def _two_models(page_name: str, laptop: Any) -> bool:
+    """Both names state a model family and share none: B3605 against B3606."""
+    mine, theirs = _named_codes(page_name), _named_codes(laptop.product_name)
+    return bool(mine and theirs) and not mine & theirs
+
+
+def _same_family(page_name: str, laptop: Any) -> bool:
+    mine, theirs = _named_codes(page_name), _named_codes(laptop.product_name)
+    if mine and theirs:
+        return bool(mine & theirs)
+    line = _BRAND_WORD.sub("", product_line(page_name))
+    return bool(line) and line == _BRAND_WORD.sub("", product_line(laptop.product_name))
+
+
+def same_configurations(page_name: str, variant: Any, laptops: Iterable[Any]) -> list:
+    """The laptops of the page's family with the variant's CPU, GPU, RAM, storage and screen
+    size, all five stated. A suspended row counts only when no other fits."""
+    wanted = _config(variant)
+    if None in wanted:
+        return []
+    fits = [l for l in laptops if _config(l) == wanted and _same_family(page_name, l)]
+    return [l for l in fits if l.status != "suspended"] or fits
+
+
+def choose_without_sku(page_name: str, variant: Any, slug: str, by_slug: Any, laptops: list) -> tuple:
+    """
+    (laptop to update or None, laptops tied for it, slug to insert under) for a variant of
+    a page with no SKU. The slug is the LLM's wording and two pages can produce the same
+    one, so its laptop is taken only when no stated spec or model family disagrees.
+    Otherwise the specs decide: one fit is updated, several are reported and nothing is
+    written, none is a new laptop, under a numbered slug if the slug is taken.
+    """
+    if by_slug is not None and not _two_models(page_name, by_slug) and all(
+        a is None or b is None or a == b for a, b in zip(_config(variant), _config(by_slug))
+    ):
+        return by_slug, [], slug
+    fits = same_configurations(page_name, variant, laptops)
+    if len(fits) > 1:
+        return None, fits, slug
+    if fits:
+        return fits[0], [], slug
+    if by_slug is None:
+        return None, [], slug
+    taken = {l.model_code for l in laptops}
+    number = 2
+    while f"{slug}-{number}" in taken:
+        number += 1
+    return None, [], f"{slug}-{number}"

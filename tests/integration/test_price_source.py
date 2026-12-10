@@ -178,12 +178,34 @@ def test_with_no_sku_the_slug_decides_as_before(session, brand, monkeypatch):
     assert (laptop.price_rm, laptop.manufacturer_sku) == (5500.0, None)
 
 
-def test_a_new_slug_with_no_sku_is_a_new_laptop(session, brand, monkeypatch):
+def test_a_new_slug_with_no_sku_and_other_specs_is_a_new_laptop(session, brand, monkeypatch):
     _existing(session, brand, "no-sku-old", manufacturer_sku="G835L-AAA111W")
+    row = _row(brand, "no-sku-new", 5500.0)
+    row.ssd_gb = 1024
+
+    _process(session, monkeypatch, brand, [row], sku=None)
+
+    assert _codes(session, brand) == {"no-sku-old", "no-sku-new"}
+
+
+def test_a_new_slug_with_no_sku_and_the_same_specs_updates_the_laptop(session, brand, monkeypatch):
+    laptop = _existing(session, brand, "no-sku-old", price_rm=5000.0)
 
     _process(session, monkeypatch, brand, [_row(brand, "no-sku-new", 5500.0)], sku=None)
 
-    assert _codes(session, brand) == {"no-sku-old", "no-sku-new"}
+    session.refresh(laptop)
+    assert (_codes(session, brand), laptop.price_rm) == ({"no-sku-old"}, 5500.0)
+
+
+def test_two_pages_with_one_llm_name_and_different_specs_stay_two_laptops(session, brand, monkeypatch):
+    other = _row(brand, "same-name", 6000.0)
+    other.ssd_gb = 1024
+    for row in (_row(brand, "same-name", 5000.0), other, other):  # the second page twice
+        _process(session, monkeypatch, brand, [row], sku=None)
+
+    rows = session.exec(select(Laptop).where(Laptop.brand_id == brand.id)).all()
+    assert sorted((l.model_code, l.ssd_gb, l.price_rm) for l in rows) == [
+        ("same-name", 512, 5000.0), ("same-name-2", 1024, 6000.0)]
 
 
 def test_a_suspended_laptop_is_updated_but_stays_suspended(session, brand, monkeypatch):

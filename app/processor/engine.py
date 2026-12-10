@@ -20,7 +20,7 @@ from app.laptops.family_service import resolve_family_id
 from app.laptops.go_live import run_go_live_check
 from app.laptops.laptop_models import Laptop, LaptopPriceHistory, LaptopSku, LaptopStatus, PriceSource
 from app.laptops.sku_price import rule_price
-from app.laptops.sku_match import MODEL_CODE_RE as _MODEL_CODE_RE, model_code, names_code, page_colour, page_specs, same_machines
+from app.laptops.sku_match import MODEL_CODE_RE as _MODEL_CODE_RE, choose_without_sku, model_code, names_code, page_colour, page_specs, same_machines
 from app.laptops.price_guide import sku_key
 from app.laptops.laptop_category_model import LaptopCategory
 from app.scraper.models import RawScrapLaptop
@@ -798,7 +798,25 @@ def _process_raw_laptop_data(
                         "raw_id": str(raw_laptop_id), "laptop_id": str(existing.id),
                         "model_code": existing.model_code, "sku": sku, "colour": page_colour(_features),
                     })
-            if existing is None:
+            if existing is None and _raw_sku is None:
+                # No SKU on the page: the slug, then the specs, before any insert.
+                slug = laptop_data["model_code"]
+                by_slug = session.exec(select(Laptop).where(Laptop.model_code == slug)).first()
+                existing, several, laptop_data["model_code"] = choose_without_sku(
+                    _product_name, variant, slug, by_slug,
+                    list(session.exec(select(Laptop).where(Laptop.brand_id == _brand_id)).all()),
+                )
+                if several:
+                    pages_matching_several.append({
+                        "raw_id": str(raw_laptop_id), "url": raw_data.source_url, "page_name": _product_name,
+                        "sku": None, "laptops": [{"laptop_id": str(l.id), "model_code": l.model_code,
+                                                  "product_name": l.product_name, "status": l.status}
+                                                 for l in several],
+                    })
+                    continue
+                if existing is not None:
+                    found_by = "slug" if existing is by_slug else "specs"
+            elif existing is None:
                 by_slug = session.exec(
                     select(Laptop).where(Laptop.model_code == laptop_data["model_code"])
                 ).first()

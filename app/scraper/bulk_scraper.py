@@ -289,12 +289,16 @@ def unchanged(stored: RawScrapLaptop, fresh: RawScrapLaptop) -> bool:
     )
 
 
+# Page keys that are promotions or software blurbs, which change without the machine changing.
+_NOT_SPECS = frozenset({"Price", "Exclusive Subscription Offers", "MyASUS Features", "MyExpert Features"})
+
+
 def same_content(stored, fresh) -> bool:
-    """`unchanged` for a NO_SKU_HOSTS page: name and specs, price left out (rows stored
-    before 2026-10-27 carry a page price, which the scraper no longer reads)."""
+    """`unchanged` for a NO_SKU_HOSTS page: name and specs, price and _NOT_SPECS left out
+    (rows stored before 2026-10-27 carry a page price, which the scraper no longer reads)."""
     def specs(row):
         features = (row.raw_specs_dump or {}).get("scraped_features")
-        return {k: v for k, v in features.items() if k != "Price"} if isinstance(features, dict) else features
+        return {k: v for k, v in features.items() if k not in _NOT_SPECS} if isinstance(features, dict) else features
     return stored.raw_product_name == fresh.raw_product_name and specs(stored) == specs(fresh)
 
 
