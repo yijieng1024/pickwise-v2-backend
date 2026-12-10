@@ -201,3 +201,11 @@ def test_a_refused_email_is_reported(monkeypatch):
     email = email_module()
     monkeypatch.setattr(email, "_send", lambda *a: False)
     assert summary.send_summary(_completed(), "jack@example.com", 30)["sent"] is False
+
+
+def test_cpus_missing_from_the_igpu_map_are_a_count_in_needs_you():
+    assert "integrated-GPU map" not in summary.build_summary(_completed(), 30)[1]
+    r = _completed()
+    r["steps"]["process"]["igpu_unmapped"] = [{"laptop_id": "L1", "cpu": "X", "gpu": "Intel Graphics"}] * 2
+    text = summary.build_summary(r, 30)[1]
+    assert "- CPUs missing from the integrated-GPU map (laptops): 2" in _sections(text)["Needs you"]

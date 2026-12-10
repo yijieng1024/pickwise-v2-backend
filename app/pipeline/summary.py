@@ -176,7 +176,8 @@ def build_report(result: dict, threshold_percent: int, base_url: str = "") -> di
         "jumps": sum(1 for c in changes if (jump_percent(c) or 0) >= threshold_percent),
         "kpis": [("Went live", len(result.get("went_live") or [])), ("Held back", len(held)),
                  ("Price changes", len(changes)), ("Prices to confirm", to_confirm)],
-        "guides": guides, "several": several, "spec_text": spec_text, "no_family": no_family, "guides_url": f"{site_url(base_url)}/admin/price-guides",
+        "guides": guides, "several": several, "spec_text": spec_text, "no_family": no_family,
+        "igpu_unmapped": len((steps.get("process") or {}).get("igpu_unmapped") or []), "guides_url": f"{site_url(base_url)}/admin/price-guides",
         "held": [(_name(h), [_tag(c) for c in h.get("failed", [])]) for h in held],
         "changes": [(_name(c), c.get("old_price"), c.get("new_price")) for c in changes],
         "status": status, "kept": len(hp.get("kept") or []),
@@ -204,6 +205,9 @@ def _needs(r: dict) -> list[tuple[str, str, str]]:
         out.append(("New laptops with no family", f"<b>{r['no_family']}</b>", str(r["no_family"])))
     if r["spec_text"]:
         out.append(("Spec text to check", f"<b>{r['spec_text']}</b>", str(r["spec_text"])))
+    if r["igpu_unmapped"]:
+        out.append(("CPUs missing from the integrated-GPU map (laptops)",
+                    f"<b>{r['igpu_unmapped']}</b>", str(r["igpu_unmapped"])))
     return out
 
 

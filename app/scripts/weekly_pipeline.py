@@ -44,6 +44,7 @@ import collections
 import os
 import re
 import sys
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
@@ -151,7 +152,19 @@ def step_process(run: Run) -> dict:
     from app.processor.engine import process_pending_laptops
     result = process_pending_laptops(run.session, limit=PROCESS_LIMIT)
     result.pop("details", None)  # per-record copies of the lists kept below
+    result["igpu_unmapped"] = igpu_unmapped(run.session, result)
     return result
+
+
+def igpu_unmapped(session: Session, process_result: dict) -> list:
+    """The laptops this run wrote whose integrated GPU has no CPU entry (the report counts them)."""
+    from app.laptops.laptop_models import Laptop
+    from app.pickscore.benchmark_service import unmapped_igpu
+    ids = {w["laptop_id"] for w in process_result.get("writes", [])
+           if w.get("laptop_id") and w["action"] in ("inserted", "updated")}
+    laptops = (session.get(Laptop, uuid.UUID(i)) for i in sorted(ids))
+    return [{"laptop_id": str(l.id), "name": l.product_name, "cpu": l.processor_model, "gpu": l.gpu_model}
+            for l in laptops if l and unmapped_igpu(l.gpu_model, l.processor_model)]
 
 
 def step_guides(run: Run) -> dict:

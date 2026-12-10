@@ -25,3 +25,10 @@ def test_the_email_lists_spec_text_to_check():
         {"product_name": "ROG Strix G16", "field": "processor_model", "value": "AMD Ryzen⁴ 9 8940HX"}]}}}
     _, text, _ = pipeline_summary.build_summary(result, 30)
     assert "Needs you\n- Spec text to check: 1" in text
+
+
+def test_a_mis_decoded_mark_is_stripped_too():
+    assert engine.strip_marks("AMD Ryzen’AI 5 430") == "AMD Ryzen AI 5 430"
+    assert engine.strip_marks("AMD Radeon’ 840M") == "AMD Radeon 840M"
+    assert engine.strip_marks("Intel\x99 Core\x99 Ultra 7") == "Intel Core Ultra 7"
+    assert engine.strip_marks("the user’s laptop") == "the user’s laptop"

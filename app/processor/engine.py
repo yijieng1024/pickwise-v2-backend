@@ -147,7 +147,8 @@ def raw_sku(raw_specs_dump: Optional[dict]) -> Optional[str]:
 # The model wrote "Ryzen™ 5" back as "Ryzen⁵" and "Ryzen™ 9" as "Ryzen⁴ 9", so the marks
 # are taken out of what it reads. A space stays where there was none ("Ryzen™5"), so a
 # digit after the mark is still its own word.
-_MARKS = re.compile(r"[™®℠]+(\s*)")
+# \x99, or a ’ straight after a brand word, is a mis-decoded ™.
+_MARKS = re.compile(r"(?:[™®℠\x99]|(?<=Ryzen)’|(?<=Radeon)’|(?<=Core)’|(?<=Intel)’|(?<=XDNA)’|(?<=NVMe)’|(?<=DisplayPort)’)+(\s*)")
 _SUPERSCRIPT_DIGIT = re.compile("[\u00b9\u00b2\u00b3\u2070-\u2079]")
 
 

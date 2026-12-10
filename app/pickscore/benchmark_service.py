@@ -40,7 +40,10 @@ CONFIDENCE_THRESHOLD = GPU_CONFIDENCE_THRESHOLD
 
 # \x99 is a ™ read in the wrong encoding (cp1252 byte 0x99 as a C1 control): the Q4 consumer
 # guide's CPU text carries it ("Ryzen\x99 AI 7 445"), which kept "ryzen ai" from matching.
-_JUNK = dict.fromkeys(map(ord, "®™©℠⁰¹²³⁴⁵⁶⁷⁸⁹\u2018\u2019\u201c\u201d\x99"), None)
+# Footnote digits are dropped. A trademark mark, or the quote or \x99 it is mis-decoded
+# to, becomes a space: "Ryzen\x99AI" read as "ryzenai" matches nothing.
+_JUNK = {**dict.fromkeys(map(ord, "⁰¹²³⁴⁵⁶⁷⁸⁹"), None),
+         **dict.fromkeys(map(ord, "®™©℠\u2018\u2019\u201c\u201d\x99"), " ")}
 
 # Apple writes "M5 (10-core)"; PassMark writes "Apple M5 10 Core". Same part,
 # 0.882 apart -- correct, and gated once CPU confidence went to 0.90
@@ -249,6 +252,30 @@ _INTEGRATED_GPU_BY_CPU: dict[str, str] = {
     # No AMD product page exists (404); the spec block on AMD's support page.
     "athlon silver 7120u": "Radeon 610M",  # amd.com support page: Graphics Model "AMD Radeon™ 610M"
 
+    # --- Added 2026-12-10: every integrated-GPU CPU the catalog had without an entry ---
+    # AMD, generic PassMark row of the iGPU named on the AMD product page.
+    "ryzen 7 7735hs": "Radeon 680M",       # amd.com/en/products/apu/amd-ryzen-7-7735hs
+    "ryzen 7 8840hs": "Radeon 780M",       # AMD product page, laptop/ryzen/8000-series
+    "ryzen 7 260": "Radeon 780M",          # AMD product page, laptop/ryzen/200-series
+    "ryzen 5 230": "Radeon 760M",          # AMD product page, laptop/ryzen/200-series
+    "ryzen 5 240": "Radeon 760M",          # AMD Ryzen 200 series quick reference guide
+    "ryzen ai 5 340": "Radeon 840M",       # AMD product page, laptop/ryzen/ai-300-series
+    "ryzen ai 9 hx 470": "Radeon 890M",    # AMD Ryzen AI 400 series quick reference guide
+    "ryzen ai max 485": "Radeon 8050S",    # AMD product page of the PRO 485
+    "ryzen ai max pro 490": "Radeon 8050S",  # AMD blog, Ryzen AI Max PRO 400 series
+    # No AMD page could be read for the two below; third-party databases agree.
+    "ryzen ai max+ 392": "Radeon 8060S",
+    "ryzen 5 40": "Radeon 610M",
+    # Intel, GPU name on Intel's product specification page.
+    "celeron n4020": "Intel UHD Graphics 600",  # ARK 197310
+    "core i5-1135g7": "Intel Iris Xe",     # ARK 208922
+    "core i5-1334u": "Intel Iris Xe",      # ARK 232143 (needs dual-channel memory)
+    "core ultra 5 335": "Intel Graphics",  # Intel Core Ultra Series 3 quick reference guide
+    "core ultra 7 268v": "Intel Arc 140V GPU",  # ARK 240958
+    "core ultra 9 288v": "Intel Arc 140V GPU",  # ARK 240961
+    "core ultra 7 265h": "Intel Arc 140T GPU",  # ARK 241750
+    "core ultra x7 358h": "Intel Arc B390 GPU",  # ARK 245527
+
     # --- Qualcomm Snapdragon X / X2 --------------------------------------
     "snapdragon x x1 26 100": "Qualcomm Adreno X1-45 GPU",
     # DERIVED: ASUS's tech spec page says only "Qualcomm Adreno" for the S5408/S5608 and
@@ -319,9 +346,11 @@ _INTEGRATED_KEYS = sorted(
 
 
 def _integrated_gpu_for(cpu_model: str) -> Optional[str]:
-    key = _normalize(cpu_model or "")
+    # "Core Ultra 7 vPro 265H" is the 265H.
+    key = " ".join(w for w in _normalize(cpu_model or "").split() if w != "vpro")
     for cpu_key, gpu_name in _INTEGRATED_KEYS:
-        if cpu_key in key:
+        # Whole words only: "ryzen 5 40" must not claim the Ryzen 5 4600H.
+        if re.search(rf"(?<![a-z0-9]){re.escape(cpu_key)}(?![a-z0-9])", key):
             return gpu_name
     return None
 
@@ -454,6 +483,11 @@ def is_integrated_gpu(gpu_model: str) -> bool:
     # _normalize can leave a stray apostrophe from a mis-decoded ™ ("radeon’ 840m").
     key = " ".join(re.sub(r"[^a-z0-9 ]", " ", _normalize(gpu_model or "")).split())
     return bool(_INTEGRATED_NAME.search(key)) and not _DISCRETE_NAME.search(key)
+
+
+def unmapped_igpu(gpu_model: str, cpu_model: str) -> bool:
+    """An integrated GPU whose CPU has no entry, so its score still follows the page's wording."""
+    return is_integrated_gpu(gpu_model) and _integrated_gpu_for(cpu_model) is None
 
 
 def _from_cpu(cpu_model: str, benchmarks: list[tuple[str, int]]) -> Optional[dict]:
