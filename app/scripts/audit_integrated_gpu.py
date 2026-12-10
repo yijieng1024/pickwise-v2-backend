@@ -34,6 +34,7 @@ from app.laptops.brand_model import LaptopBrand
 from app.laptops.laptop_models import Laptop, LaptopStatus
 from app.pickscore.benchmark_service import (
     has_anchor_token,
+    is_integrated_gpu,
     resolve_benchmark,
     _APPLE_GPU_EQUIVALENT,
     _APPLE_KEY,
@@ -64,7 +65,7 @@ def worklist(session, active_only=True):
     gpu_strings = defaultdict(set)
     apple_gpu_counts = Counter()
     for cpu, gpu, brand in rows:
-        if not (cpu and gpu) or has_anchor_token(gpu):
+        if not (cpu and gpu) or (has_anchor_token(gpu) and not is_integrated_gpu(gpu)):
             continue
         # Apple's strings are anchorless too, but the core count identifies the
         # part, so they key on the GPU string via _APPLE_GPU_EQUIVALENT rather

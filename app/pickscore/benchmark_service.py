@@ -441,6 +441,31 @@ def resolve_benchmark(
 # the GPU string rather than the CPU. See _APPLE_GPU_EQUIVALENT.
 _APPLE_KEY = str.maketrans("-\u2011\u2013", "   ")
 
+# Names a page gives an integrated GPU. Positive on purpose: an unknown name keeps
+# the string path, so a new discrete part is never swapped for the CPU's iGPU.
+_INTEGRATED_NAME = re.compile(
+    r"radeon (?:vega )?(?:\d{3}m|80[56]0s)\b|radeon (?:vega \d+ )?graphics|radeon vega"
+    r"|\barc (?:b3\d0|1\d0[vt])\b|\barc graphics\b|\biris\b|\buhd\b|intel graphics|adreno"
+)
+_DISCRETE_NAME = re.compile(r"geforce|\brtx|\bgtx|quadro|radeon (?:rx|pro)\b")
+
+
+def is_integrated_gpu(gpu_model: str) -> bool:
+    # _normalize can leave a stray apostrophe from a mis-decoded ™ ("radeon’ 840m").
+    key = " ".join(re.sub(r"[^a-z0-9 ]", " ", _normalize(gpu_model or "")).split())
+    return bool(_INTEGRATED_NAME.search(key)) and not _DISCRETE_NAME.search(key)
+
+
+def _from_cpu(cpu_model: str, benchmarks: list[tuple[str, int]]) -> Optional[dict]:
+    """The mark of the CPU's own iGPU, or None when the CPU has no entry or it does not resolve."""
+    igpu_name = _integrated_gpu_for(cpu_model)
+    if igpu_name:
+        result = resolve_benchmark(igpu_name, benchmarks, GPU_CONFIDENCE_THRESHOLD)
+        if result["score"] is not None:
+            return {**result, "is_proxy": True, "resolution": "integrated"}
+    return None
+
+
 def resolve_gpu_benchmark(
     gpu_model: str,
     cpu_model: str,
@@ -449,7 +474,9 @@ def resolve_gpu_benchmark(
     """
     GPU resolution with an integrated-graphics path.
 
-    Discrete GPUs carry a model number and resolve normally. Anchorless
+    An integrated GPU is scored from the CPU whatever the stored string says, so
+    a re-scrape that rewords it (or a page naming the wrong part) cannot move the
+    score. Discrete GPUs carry a model number and resolve normally. Anchorless
     strings are routed to a known part instead of being fuzzy-matched on
     marketing words: Apple's core-count names by the GPU string, everything
     else by the CPU's integrated GPU. Anything still unresolved comes back
@@ -465,6 +492,13 @@ def resolve_gpu_benchmark(
     apple_equivalent / integrated / unresolved); the engine's _GPU_NOTES is
     keyed on it. Copies, never mutations: resolve_benchmark's dicts are cached.
     """
+    if is_integrated_gpu(gpu_model) and (from_cpu := _from_cpu(cpu_model, benchmarks)):
+        # The mark changes source, not the gaming-sort demotion: a named iGPU was never
+        # flagged, and flagging it now would push every Radeon 8060S machine down.
+        if has_anchor_token(gpu_model):
+            return {**from_cpu, "is_proxy": False, "resolution": "integrated_named"}
+        return from_cpu
+
     if has_anchor_token(gpu_model):
         key = _normalize(gpu_model)
         if _LAPTOP_SUFFIX.strip() not in key:
@@ -481,11 +515,8 @@ def resolve_gpu_benchmark(
         if result["score"] is not None:
             return {**result, "is_proxy": True, "resolution": "apple_equivalent"}
 
-    igpu_name = _integrated_gpu_for(cpu_model)
-    if igpu_name:
-        result = resolve_benchmark(igpu_name, benchmarks, GPU_CONFIDENCE_THRESHOLD)
-        if result["score"] is not None:
-            return {**result, "is_proxy": True, "resolution": "integrated"}
+    if from_cpu := _from_cpu(cpu_model, benchmarks):
+        return from_cpu
 
     return {"score": None, "match_confidence": 0.0, "is_proxy": True, "resolution": "unresolved"}
 
@@ -545,6 +576,9 @@ def gpu_diagnosis(gpu_model: str, cpu_model: str, benchmarks: list[tuple[str, in
     variant rewrite for named parts, then the Apple map, then the CPU's iGPU.
     A GPU name with no model number has no meaningful closest rows; what is
     missing there is a map entry."""
+    igpu_name = _integrated_gpu_for(cpu_model)
+    if is_integrated_gpu(gpu_model) and igpu_name:
+        return closest_benchmarks(igpu_name, benchmarks, GPU_CONFIDENCE_THRESHOLD)
     if has_anchor_token(gpu_model):
         key = _normalize(gpu_model)
         variant = _laptop_variant(key, benchmarks) if _LAPTOP_SUFFIX.strip() not in key else None
@@ -553,7 +587,6 @@ def gpu_diagnosis(gpu_model: str, cpu_model: str, benchmarks: list[tuple[str, in
     apple_name = _APPLE_GPU_EQUIVALENT.get(_normalize(gpu_model).translate(_APPLE_KEY))
     if apple_name:
         return closest_benchmarks(apple_name, benchmarks, GPU_CONFIDENCE_THRESHOLD)
-    igpu_name = _integrated_gpu_for(cpu_model)
     if igpu_name:
         return closest_benchmarks(igpu_name, benchmarks, GPU_CONFIDENCE_THRESHOLD)
     return {"kind": "no_igpu_entry", "message": f"No integrated-GPU entry for CPU {cpu_model or 'unknown'}",

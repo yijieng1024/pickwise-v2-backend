@@ -209,6 +209,7 @@ def _score_cpu(
 _GPU_NOTES: dict[str, Optional[str]] = {
     "direct": None,
     "laptop_variant": None,
+    "integrated_named": None,
     "apple_equivalent": (
         "Apple Silicon GPU — PassMark has no ARM entries, so this is the "
         "closest non-Apple laptop GPU on a benchmark both have run"
